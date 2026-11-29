@@ -1,12 +1,6 @@
 import { getStudentsList } from '../StudentDatabase/studentDatabaseData'
 import { canUseOpsApi, listOpsCollectionApi, upsertOpsItemApi } from '../../services/opsApi'
 
-const CHECKLIST_KEY = 'schoolerp-som-checklist-v1'
-const DISABLED_KEY = 'schoolerp-som-checklist-disabled-v1'
-const RATINGS_KEY = 'schoolerp-som-matrix-ratings-v1'
-const TITLES_KEY = 'schoolerp-som-star-titles-v1'
-const META_KEY = 'schoolerp-som-matrix-meta-v1'
-
 /** Whole-star scale only — 2.5 and other half-stars are rejected by API validation. */
 export const SOM_RATINGS = ['1', '2', '3', 'NA']
 export const SOM_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -54,21 +48,14 @@ export const DEFAULT_STAR_TITLES = [
     { id: 'sports', name: 'Sports Star', mode: 'criteria', subIds: ['sub-bfit', 'sub-martial'] },
 ]
 
-const readJson = (key, fallback) => {
-    try {
-        const stored = localStorage.getItem(key)
-        if (stored) return JSON.parse(stored)
-    } catch {
-        /* ignore */
-    }
-    return fallback
+// In-memory cache so the matrix can read synchronously. PostgreSQL (som-matrix, som-config) is the store.
+const somMemory = {
+    checklist: null,
+    titles: null,
+    ratings: [],
+    disabled: {},
+    meta: {},
 }
-
-const writeJson = (key, value) => localStorage.setItem(key, JSON.stringify(value))
-
-// Server storage (ops collections "som-matrix" and "som-config"). The browser keys above stay as
-// the in-page cache so the matrix reads synchronously; every change is also saved to the server,
-// one record per month/year/grade/section, so teachers never overwrite each other's classes.
 export const SOM_SYNC_EVENT = 'schoolerp-som-sync'
 const MATRIX_COLLECTION = 'som-matrix'
 const CONFIG_COLLECTION = 'som-config'
@@ -102,11 +89,11 @@ const contextRecord = (context) => {
     const key = contextKey(context)
     return {
         context: { month: context.month, year: String(context.year), grade: context.grade, section: context.section },
-        ratings: readJson(RATINGS_KEY, [])
+        ratings: somMemory.ratings
             .filter((row) => sameContext(row, context))
             .map(({ studentId, subId, rating }) => ({ studentId, subId, rating })),
-        disabledSubs: readJson(DISABLED_KEY, {})[key] || [],
-        meta: readJson(META_KEY, {})[key] || null,
+        disabledSubs: somMemory.disabled[key] || [],
+        meta: somMemory.meta[key] || null,
     }
 }
 
@@ -123,7 +110,6 @@ export async function hydrateSomFromApi() {
             listOpsCollectionApi(MATRIX_COLLECTION),
             listOpsCollectionApi(CONFIG_COLLECTION),
         ])
-        const serverKeys = new Set()
         const ratings = []
         const disabled = {}
         const meta = {}
@@ -131,39 +117,21 @@ export async function hydrateSomFromApi() {
             const context = record?.context
             if (!context) return
             const key = contextKey(context)
-            serverKeys.add(key)
             ;(record.ratings || []).forEach((row) => ratings.push({ ...context, ...row }))
             if (Array.isArray(record.disabledSubs) && record.disabledSubs.length) disabled[key] = record.disabledSubs
             if (record.meta) meta[key] = record.meta
         })
-
-        const localRatings = readJson(RATINGS_KEY, [])
-        const localOnly = new Map()
-        localRatings.forEach((row) => {
-            const key = contextKey(row)
-            if (!serverKeys.has(key)) localOnly.set(key, row)
-        })
-        const localDisabled = readJson(DISABLED_KEY, {})
-        const localMeta = readJson(META_KEY, {})
-        localOnly.forEach((row, key) => {
-            localRatings.filter((item) => contextKey(item) === key).forEach((item) => ratings.push(item))
-            if (localDisabled[key]) disabled[key] = localDisabled[key]
-            if (localMeta[key]) meta[key] = localMeta[key]
-        })
-
-        writeJson(RATINGS_KEY, ratings)
-        writeJson(DISABLED_KEY, disabled)
-        writeJson(META_KEY, meta)
+        somMemory.ratings = ratings
+        somMemory.disabled = disabled
+        somMemory.meta = meta
 
         const config = Object.fromEntries((Array.isArray(configs) ? configs : []).map((row) => [row.id, row]))
-        if (Array.isArray(config.checklist?.categories) && config.checklist.categories.length) {
-            writeJson(CHECKLIST_KEY, config.checklist.categories)
-        }
-        if (Array.isArray(config.titles?.titles) && config.titles.titles.length) {
-            writeJson(TITLES_KEY, config.titles.titles)
-        }
-
-        await Promise.all([...localOnly.values()].map((row) => pushContext(row)))
+        somMemory.checklist = Array.isArray(config.checklist?.categories) && config.checklist.categories.length
+            ? config.checklist.categories
+            : null
+        somMemory.titles = Array.isArray(config.titles?.titles) && config.titles.titles.length
+            ? config.titles.titles
+            : null
         return true
     } catch (error) {
         emitSync({ ok: false, message: error?.message || 'Star of the Month data could not be loaded from the server.' })
@@ -171,15 +139,12 @@ export async function hydrateSomFromApi() {
     }
 }
 
-export const getChecklist = () => {
-    const stored = readJson(CHECKLIST_KEY, null)
-    if (Array.isArray(stored) && stored.length) return stored
-    writeJson(CHECKLIST_KEY, DEFAULT_SOM_CHECKLIST)
-    return DEFAULT_SOM_CHECKLIST
-}
+export const getChecklist = () => (
+    Array.isArray(somMemory.checklist) && somMemory.checklist.length ? somMemory.checklist : DEFAULT_SOM_CHECKLIST
+)
 
 export const saveChecklist = (categories) => {
-    writeJson(CHECKLIST_KEY, categories)
+    somMemory.checklist = categories
     pushToServer(CONFIG_COLLECTION, 'checklist', { categories })
 }
 
@@ -190,41 +155,34 @@ export const resetChecklist = () => {
 
 export const contextKey = ({ month, year, grade, section }) => `${year}|${month}|${grade}|${section}`
 
-export const getDisabledSubs = (context) => readJson(DISABLED_KEY, {})[contextKey(context)] || []
+export const getDisabledSubs = (context) => somMemory.disabled[contextKey(context)] || []
 
 export const setSubDisabled = (context, subId, disabled) => {
-    const all = readJson(DISABLED_KEY, {})
     const key = contextKey(context)
-    const current = new Set(all[key] || [])
+    const current = new Set(somMemory.disabled[key] || [])
     if (disabled) current.add(subId)
     else current.delete(subId)
-    all[key] = [...current]
-    writeJson(DISABLED_KEY, all)
+    somMemory.disabled = { ...somMemory.disabled, [key]: [...current] }
     pushContext(context)
 }
 
-export const getRatings = () => readJson(RATINGS_KEY, [])
+export const getRatings = () => somMemory.ratings
 
-export const saveRatings = (rows) => writeJson(RATINGS_KEY, rows)
+export const saveRatings = (rows) => { somMemory.ratings = rows }
 
-export const getStarTitles = () => {
-    const stored = readJson(TITLES_KEY, null)
-    if (Array.isArray(stored) && stored.length) return stored
-    writeJson(TITLES_KEY, DEFAULT_STAR_TITLES)
-    return DEFAULT_STAR_TITLES
-}
+export const getStarTitles = () => (
+    Array.isArray(somMemory.titles) && somMemory.titles.length ? somMemory.titles : DEFAULT_STAR_TITLES
+)
 
 export const saveStarTitles = (titles) => {
-    writeJson(TITLES_KEY, titles)
+    somMemory.titles = titles
     pushToServer(CONFIG_COLLECTION, 'titles', { titles })
 }
 
-export const getMatrixMeta = (context) => readJson(META_KEY, {})[contextKey(context)] || { classMentor: '', signoff: {} }
+export const getMatrixMeta = (context) => somMemory.meta[contextKey(context)] || { classMentor: '', signoff: {} }
 
 export const saveMatrixMeta = (context, meta) => {
-    const all = readJson(META_KEY, {})
-    all[contextKey(context)] = meta
-    writeJson(META_KEY, all)
+    somMemory.meta = { ...somMemory.meta, [contextKey(context)]: meta }
     pushContext(context)
 }
 

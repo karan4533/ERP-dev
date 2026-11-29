@@ -12,7 +12,7 @@ const CheckoutMockModal = ({ isOpen, onClose, amount, student, onSuccess, onFail
 
     const pay = (mode) => {
         setBusy(true)
-        window.setTimeout(() => {
+        window.setTimeout(async () => {
             const ok = Math.random() > 0.08
             if (!ok) {
                 toast.error('Mock gateway declined the payment. Try again.')
@@ -20,7 +20,7 @@ const CheckoutMockModal = ({ isOpen, onClose, amount, student, onSuccess, onFail
                 setBusy(false)
                 return
             }
-            onSuccess({
+            const result = await onSuccess({
                 paymentMode: mode,
                 details: {
                     transactionReference: `RZP-${Date.now().toString().slice(-8)}`,
@@ -28,8 +28,10 @@ const CheckoutMockModal = ({ isOpen, onClose, amount, student, onSuccess, onFail
                     narration: `Online ${mode === PAYMENT_MODES.UPI ? 'UPI' : 'Card'} checkout — ${student?.name ?? ''}`,
                 },
             })
-            toast.success('Payment successful.')
             setBusy(false)
+            // The payment is only reported as successful when the caller confirms it was recorded.
+            if (result?.success === false) return
+            toast.success('Payment successful.')
             onClose()
         }, 900)
     }

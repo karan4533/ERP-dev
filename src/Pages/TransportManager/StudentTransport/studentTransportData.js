@@ -1,8 +1,8 @@
-import { getClassDetails, getClasses } from '../../../Common/RBAC/academicsCatalogData'
-import { getAccessToken, isApiAuthEnabled } from '../../../services/apiClient'
-import { liveArray } from '../../../Common/RBAC/liveArray'
-import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus'
-import { getRoutes } from '../RouteManagement/routeManagementData'
+import { getClassDetails, getClasses } from '../../../Common/RBAC/academicsCatalogData.js'
+import { getAccessToken, isApiAuthEnabled } from '../../../services/apiClient.js'
+import { liveArray } from '../../../Common/RBAC/liveArray.js'
+import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus.js'
+import { getRoutes } from '../RouteManagement/routeManagementData.js'
 
 const DEMO_CLASS_SECTIONS = [
     'Grade 6 - A',
@@ -16,7 +16,6 @@ const DEMO_CLASS_SECTIONS = [
 
 const apiCatalogMode = () => isApiAuthEnabled() && Boolean(getAccessToken())
 
-/** Filter labels "Class - Section" from Admin Class Details (API mode). */
 export const getClassSectionFilterOptions = () => {
     const details = getClassDetails()
     if (details.length) {
@@ -45,7 +44,6 @@ export const CLASS_SECTIONS = liveArray(getClassSectionFilterOptions)
 
 export const FEES_STRUCTURES = ['Yearly', 'Half Yearly', 'Quarterly', 'Monthly']
 
-/** @deprecated Use getStudentTransportRouteOptions() */
 export const ROUTE_OPTIONS = []
 
 const normalizeStop = (stop, route, index) => ({
@@ -234,7 +232,6 @@ export const getStudentTransportById = (id) =>
 export const STUDENT_TRANSPORTS_STORAGE_KEY = 'schoolerp-transport-students-v1'
 
 export function getStudentTransports() {
-    // API/catalog mode: never surface Sandy Selva (etc.) offline seed rows.
     const seed = apiCatalogMode() ? [] : DEFAULT_STUDENT_TRANSPORTS
     return getTransportRows(STUDENT_TRANSPORTS_STORAGE_KEY, seed)
 }
@@ -266,5 +263,4 @@ export async function deleteStudentTransport(id) {
     return saveStudentTransports(next)
 }
 
-/** Prefer getStudentTransports() — empty when API catalog mode is on. */
 export const STUDENT_TRANSPORTS = liveArray(getStudentTransports)

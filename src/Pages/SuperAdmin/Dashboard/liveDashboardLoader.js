@@ -351,7 +351,6 @@ export async function loadLiveSuperAdminDashboard(period = '6m') {
       labels: trend.labels,
       revenue: trend.inflowLakhs?.length ? trend.inflowLakhs : trend.inflow.map((v) => Number((v / 100000).toFixed(2))),
       expenses: trend.outflowLakhs?.length ? trend.outflowLakhs : trend.outflow.map((v) => Number((v / 100000).toFixed(2))),
-      // No invented compliance time-series — omit unless we have a real score (constant line only).
       compliance: complianceScore == null
         ? trend.labels.map(() => null)
         : trend.labels.map(() => complianceScore),

@@ -39,9 +39,6 @@ export const APPROVAL_STATUSES = ['Pending', 'Approved', 'Denied']
 export const TERMS = ['Term 1', 'Term 2', 'Term 3']
 export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
-/** Live catalog helpers (empty until Class Details / subjects exist). */
-// Falls back to the Teacher Allocation class list (standard levels) when this browser has no
-// Class Details catalog, so a teacher without an allocation still gets class options.
 export const getGradeOptions = () => {
     const classes = getCatalogClasses()
     return classes.length ? classes : getAllocationGrades()
@@ -55,7 +52,6 @@ export const getSectionOptions = (className = '') => {
 }
 export const getSubjectOptions = () => getCatalogSubjects()
 
-/** @deprecated Prefer getGradeOptions / getSectionOptions / getSubjectOptions */
 export const GRADES = []
 export const SECTIONS = []
 export const SUBJECTS = []
@@ -88,7 +84,6 @@ export const getTimetableRoutes = (pathname = '') => {
             createPath: CREATE_ROUTE,
             editPath: (id) => `/director/edit-class-timetable/${id}`,
             reviewer: 'Director',
-            // Client review: timetable publish/change approval is Principal-only.
             canApprove: false,
             canEdit: true,
         }
@@ -118,7 +113,6 @@ const classKeysMatch = (left, right) => {
     return normalize(left) === normalize(right)
 }
 
-/** Subjects allocated to a teacher (optionally narrowed by class / section mappings). */
 export const getSubjectsForTimetableTeacher = (employeeId, className = '', section = '') => {
     if (!employeeId) return []
     const allocation = getAllocationByEmployeeId(employeeId)
@@ -140,11 +134,6 @@ export const getSubjectsForTimetableTeacher = (employeeId, className = '', secti
     return [...new Set(mappings.map((item) => item.subject).filter(Boolean))].sort((a, b) => a.localeCompare(b))
 }
 
-/**
- * Subjects teachers currently handle for a class (union of active allocation mappings).
- * Optionally narrow by selected sections; `__ALL__` / empty sections = all sections for that class.
- * Falls back to subjects already used on class timetables for the same class.
- */
 export const getSubjectsForClass = (className = '', sections = []) => {
     if (!className) return []
 
@@ -187,7 +176,6 @@ export const getSubjectsForClass = (className = '', sections = []) => {
     return [...new Set(fromTimetables)].sort((a, b) => a.localeCompare(b))
 }
 
-/** Teaching classes allocated to a teacher. */
 export const getClassesForTimetableTeacher = (employeeId) => {
     if (!employeeId) return getGradeOptions()
     const allocation = getAllocationByEmployeeId(employeeId)
@@ -198,7 +186,6 @@ export const getClassesForTimetableTeacher = (employeeId) => {
     return getGradeOptions()
 }
 
-/** Sections mapped for a teacher + class (from allocation mappings). */
 export const getSectionsForTimetableTeacher = (employeeId, className = '') => {
     if (!employeeId || !className) return []
     const allocation = getAllocationByEmployeeId(employeeId)
@@ -208,11 +195,9 @@ export const getSectionsForTimetableTeacher = (employeeId, className = '') => {
         .map((item) => item.section)
         .filter(Boolean)
     if (sections.length) return [...new Set(sections)].sort((a, b) => a.localeCompare(b))
-    // Class allocated without section detail — fall back to Admin Class Details for that class.
     return getSectionOptions(className)
 }
 
-/** Apply class selection on a timeline row: map section + subject from teacher allocation. */
 export const applyClassToTimelineRow = (row, employeeId, className, teacherName = '') => {
     const sections = getSectionsForTimetableTeacher(employeeId, className)
     const section = sections.length === 1 ? sections[0] : (sections.includes(row.section) ? row.section : '')
@@ -241,11 +226,6 @@ const classifyTimetableOwnerRole = (rawRole = '', rawName = '') => {
     return 'other'
 }
 
-/**
- * Owner picker for Class Timetable.
- * - Coordinator panel: teachers only
- * - Principal / Director: teachers + coordinators (not Director/HR/etc.)
- */
 export async function loadClassTimetableTeacherOptions({ viewerPath = '' } = {}) {
     const includeCoordinators = !String(viewerPath).startsWith('/coordinator')
 
@@ -321,8 +301,6 @@ export async function loadClassTimetableTeacherOptions({ viewerPath = '' } = {})
         }
     }
 
-    // Allocated staff: only keep if we already classified them as teacher/coordinator,
-    // or their id is known from the filtered maps above.
     getAllocations()
         .filter((row) => row?.employeeId && String(row.status || '').toLowerCase() !== 'not allocated')
         .forEach((row) => {
@@ -355,11 +333,6 @@ export async function loadClassTimetableTeacherOptions({ viewerPath = '' } = {})
         .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/**
- * Campus academic years for create/filter dropdowns.
- * Prefers GET /masters/academic-years; falls back to years already used on timetables.
- * @returns {Promise<Array<{ id: string, name: string, isCurrent: boolean }>>}
- */
 export async function loadAcademicYearOptions() {
     let years = []
     if (isApiAuthEnabled() && getAccessToken()) {
@@ -423,7 +396,6 @@ const DEFAULT_CLASS_TIMETABLES = []
 
 let apiMemoryTimetables = null
 let apiMemoryChanges = null
-// idle | loading | ready | error — server mode only. ready + [] is a valid empty campus.
 let timetableHydrateStatus = 'idle'
 let timetableHydrateError = ''
 let timetableSaveInFlight = false
@@ -434,7 +406,9 @@ const usesApiMemory = () => canUseAcademicsApi()
 
 const emitUpdated = () => {
     try {
-        window.dispatchEvent(new CustomEvent(CLASS_TIMETABLES_UPDATED_EVENT))
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(CLASS_TIMETABLES_UPDATED_EVENT))
+        }
     } catch {
         /* ignore */
     }
@@ -442,10 +416,10 @@ const emitUpdated = () => {
 
 const purgeBrowserCopies = () => {
     try {
-        localStorage.removeItem(STORAGE_KEY)
-        localStorage.removeItem(CHANGE_KEY)
-        sessionStorage.removeItem(STORAGE_KEY)
-        sessionStorage.removeItem(CHANGE_KEY)
+        localStorage?.removeItem(STORAGE_KEY)
+        localStorage?.removeItem(CHANGE_KEY)
+        sessionStorage?.removeItem(STORAGE_KEY)
+        sessionStorage?.removeItem(CHANGE_KEY)
     } catch {
         /* ignore */
     }
@@ -512,7 +486,6 @@ export const hydrateClassTimetablesFromApi = async ({ force = false } = {}) => {
         emitUpdated()
         return true
     } catch (error) {
-        // TT-02: failed load must not look like a confirmed empty collection (would wipe on save).
         apiMemoryTimetables = null
         apiMemoryChanges = null
         timetableHydrateStatus = 'error'
@@ -527,8 +500,10 @@ export const getClassTimetables = () => {
         return Array.isArray(apiMemoryTimetables) ? [...apiMemoryTimetables] : []
     }
     try {
-        const stored = localStorage.getItem(STORAGE_KEY)
-        if (stored) return JSON.parse(stored)
+        if (typeof localStorage !== 'undefined') {
+            const stored = localStorage.getItem(STORAGE_KEY)
+            if (stored) return JSON.parse(stored)
+        }
     } catch {
         /* ignore */
     }
@@ -571,7 +546,9 @@ export const saveClassTimetables = async (records) => {
             }
         }
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+    }
     emitUpdated()
     return { success: true, records: list }
 }
@@ -602,7 +579,6 @@ export const addClassTimetable = async (payload) => {
     const first = timelines[0] || {}
     const record = {
         id: payload.timetableId || generateTimetableId(),
-        // Summary fields for list filters (first period); full detail is on each timeline row.
         className: first.className || '',
         section: first.section || '',
         academicYear: payload.academicYear,
@@ -622,7 +598,6 @@ export const addClassTimetable = async (payload) => {
     return { success: true, record }
 }
 
-// <input type="time"> only renders "HH:MM"; older rows may hold "09:00 AM".
 const toTimeInputValue = (value) => {
     const mins = slotStartMinutes(value)
     if (mins === Number.MAX_SAFE_INTEGER) return String(value || '')
@@ -649,7 +624,6 @@ export const classRecordToForm = (record) => {
     }
 }
 
-/** Update an existing class timetable; edits reset approval to Pending. */
 export const updateClassTimetable = async (id, payload) => {
     const ownerName = payload.ownerTeacherName || ''
     const timelines = (payload.timelines || [])
@@ -685,7 +659,6 @@ export const updateClassTimetable = async (id, payload) => {
     return { success: true, record: updated }
 }
 
-/** Principal / Admin / Director delete; the server returns 403 for other roles and audits the removal. */
 export const deleteClassTimetable = async (id) => {
     const key = String(id || '')
     if (!key) return { success: false, errors: ['Class timetable not found.'] }
@@ -708,12 +681,13 @@ export const deleteClassTimetable = async (id) => {
         return { success: true }
     }
     const next = getClassTimetables().filter((item) => String(item.id) !== key)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    }
     emitUpdated()
     return { success: true }
 }
 
-// "09:00", "9:00 AM", "01:30 PM" → minutes since midnight (unparseable sorts last).
 export const slotStartMinutes = (value) => {
     const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})\s*([AP]M)?/i)
     if (!match) return Number.MAX_SAFE_INTEGER
@@ -729,7 +703,6 @@ const slotEndMinutes = (value) => {
     return mins === Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : mins
 }
 
-/** FE clash check for create/edit (room N/A — not in model). */
 export const findTimetableConflicts = (timelines = [], { ownerTeacherId = '', ownerTeacherName = '' } = {}) => {
     const errors = []
     const complete = (Array.isArray(timelines) ? timelines : []).filter(
@@ -826,8 +799,10 @@ export const getClassSectionLabel = (record) => {
 
 const readChangesLocal = () => {
     try {
-        const stored = localStorage.getItem(CHANGE_KEY)
-        if (stored) return JSON.parse(stored)
+        if (typeof localStorage !== 'undefined') {
+            const stored = localStorage.getItem(CHANGE_KEY)
+            if (stored) return JSON.parse(stored)
+        }
     } catch {
         /* ignore */
     }
@@ -877,7 +852,9 @@ const saveChanges = async (items) => {
             }
         }
     }
-    localStorage.setItem(CHANGE_KEY, JSON.stringify(list))
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(CHANGE_KEY, JSON.stringify(list))
+    }
     emitUpdated()
     return { success: true, records: list }
 }
@@ -907,11 +884,6 @@ export const addTimetableChangeRequest = async (payload) => {
     return { success: true, record }
 }
 
-/**
- * TT-06: Change-request UI is disabled. Keep this path from inventing years or
- * auto-Approving — apply subject/teacher only onto an existing Pending/Approved row
- * and leave status Pending for Principal/Director review.
- */
 const applyChangeToTimetable = async (request) => {
     const timetables = getClassTimetables()
     const match = timetables.find((item) => (
@@ -946,7 +918,6 @@ const applyChangeToTimetable = async (request) => {
     )))
 }
 
-/** Principal / Director decides a submitted class timetable (Approve / Deny). */
 export const decideClassTimetableApproval = async (id, approvalStatus, reviewer = 'Principal', rejectionReason = '') => {
     const nextStatus = approvalStatus === 'Approved' ? 'Approved' : 'Denied'
     const list = getClassTimetables()

@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient.js'
 
 export const canUseApprovalsApi = () => isApiAuthEnabled() && Boolean(getAccessToken())
 

@@ -19,22 +19,22 @@ import {
 import { frontOfficeApiOn } from '../../FrontOffice/frontOfficeStore'
 
 const Section = ({ title, children }) => (
-    <div className='bg-white rounded-2xl shadow-md p-4'>
-        <h2 className='text-xl font-semibold text-black mb-6'>{title}</h2>
+    <div className='bg-white rounded-2xl shadow-sm border border-[var(--erp-line)] p-4'>
+        <h2 className='text-lg font-semibold text-black mb-5'>{title}</h2>
         {children}
     </div>
 )
 
 const Field = ({ label, value }) => (
     <div className='flex flex-col gap-y-1'>
-        <span className='text-base font-medium text-[#808080]'>{label}</span>
-        <span className='text-sm text-[#1E1E1E] whitespace-pre-wrap wrap-break-word'>{value || '—'}</span>
+        <span className='text-xs font-medium uppercase tracking-wide text-[#808080]'>{label}</span>
+        <span className='text-sm text-[#1E1E1E] whitespace-pre-wrap break-words'>{value || '—'}</span>
     </div>
 )
 
 const StudentGatePassView = ({ record }) => (
     <>
-        <div className='bg-white rounded-2xl shadow-md p-4'>
+        <div className='bg-white rounded-2xl shadow-sm border border-[var(--erp-line)] p-4'>
             <div className='flex flex-col sm:flex-row sm:items-center gap-4'>
                 <img src={record.profile || mo_user} alt='' className='w-20 h-20 rounded-full object-cover ring-2 ring-indigo-100' />
                 <div className='flex-1'>
@@ -73,7 +73,7 @@ const StudentGatePassView = ({ record }) => (
 
 const HostelGatePassView = ({ record }) => (
     <>
-        <div className='bg-white rounded-2xl shadow-md p-4'>
+        <div className='bg-white rounded-2xl shadow-sm border border-[var(--erp-line)] p-4'>
             <div className='flex flex-col sm:flex-row sm:items-center gap-4'>
                 <img src={record.profile || mo_user} alt='' className='w-20 h-20 rounded-full object-cover ring-2 ring-indigo-100' />
                 <div className='flex-1'>
@@ -119,7 +119,7 @@ const MaterialGatePassView = ({ record }) => {
 
     return (
         <>
-            <div className='bg-white rounded-2xl shadow-md p-4'>
+            <div className='bg-white rounded-2xl shadow-sm border border-[var(--erp-line)] p-4'>
                 <div className='flex flex-col sm:flex-row sm:items-center justify-between gap-4'>
                     <div>
                         <h1 className='text-2xl font-semibold text-black'>{getPassTypeTitle(record.passType)}</h1>
@@ -227,7 +227,7 @@ const ViewGatePass = () => {
                     <ArrowLeft size={18} />
                     Back to list
                 </button>
-                <div className={`bg-white rounded-2xl shadow-md p-8 text-center ${loadError ? 'text-[#B42318]' : 'text-[#667085]'}`}>
+                <div className={`bg-white rounded-2xl shadow-sm border border-[var(--erp-line)] p-8 text-center ${loadError ? 'text-[#B42318]' : 'text-[#667085]'}`}>
                     {loading ? 'Loading gate pass…' : loadError || 'Gate pass not found.'}
                 </div>
             </section>

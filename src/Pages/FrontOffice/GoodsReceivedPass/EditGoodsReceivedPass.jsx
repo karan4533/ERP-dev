@@ -1,20 +1,17 @@
 import React, { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { toast } from 'react-toastify'
 import GoodsReceivedPassForm, {
     recordToFormData,
     validateGoodsReceivedPassForm,
 } from './Components/GoodsReceivedPassForm'
-import { getGoodsReceivedPassById, getGoodsReceivedPassPaths, updateGoodsReceivedPass } from './goodsReceivedPassData'
+import { getGoodsReceivedPassById, updateGoodsReceivedPass } from './goodsReceivedPassData'
 
 const EditGoodsReceivedPass = () => {
     const { id } = useParams()
     const navigate = useNavigate()
-    const paths = getGoodsReceivedPassPaths()
     const existingRecord = getGoodsReceivedPassById(id)
     const [formData, setFormData] = useState(() => (existingRecord ? recordToFormData(existingRecord) : null))
     const [errors, setErrors] = useState({})
-    const [saving, setSaving] = useState(false)
 
     if (!existingRecord || !formData) {
         return (
@@ -26,25 +23,13 @@ const EditGoodsReceivedPass = () => {
         )
     }
 
-    const handleSubmit = async () => {
+    const handleSubmit = () => {
         const validationErrors = validateGoodsReceivedPassForm(formData)
         setErrors(validationErrors)
         if (Object.keys(validationErrors).length > 0) return
 
-        setSaving(true)
-        try {
-            const updated = await updateGoodsReceivedPass(id, formData)
-            if (!updated) {
-                toast.error('Goods received pass not found.')
-                return
-            }
-            toast.success('Goods received pass updated successfully.')
-            navigate(paths.list)
-        } catch (error) {
-            toast.error(error?.message || 'Could not update goods received pass.')
-        } finally {
-            setSaving(false)
-        }
+        updateGoodsReceivedPass(id, formData)
+        navigate('/front-office/goods-received-pass-list')
     }
 
     return (
@@ -59,18 +44,17 @@ const EditGoodsReceivedPass = () => {
             <div className='flex sm:justify-end justify-center gap-x-4 mt-6'>
                 <button
                     type='button'
-                    onClick={() => navigate(paths.list)}
+                    onClick={() => navigate('/front-office/goods-received-pass-list')}
                     className='bg-white text-[#515DEF] text-sm px-12 py-2 rounded-md border border-[#515DEF] hover:bg-[#515DEF] hover:text-white transition-all duration-200 cursor-pointer md:w-auto w-full'
                 >
                     Discard Changes
                 </button>
                 <button
                     type='button'
-                    disabled={saving}
                     onClick={handleSubmit}
-                    className='bg-[#515DEF] text-white text-sm px-12 py-2 rounded-md border border-[#515DEF] hover:opacity-90 transition-all duration-200 cursor-pointer md:w-auto w-full disabled:opacity-60'
+                    className='bg-[#515DEF] text-white text-sm px-12 py-2 rounded-md border border-[#515DEF] hover:opacity-90 transition-all duration-200 cursor-pointer md:w-auto w-full'
                 >
-                    {saving ? 'Saving…' : 'Update Goods Received Pass'}
+                    Update Goods Received Pass
                 </button>
             </div>
         </section>

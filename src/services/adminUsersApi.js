@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiAdminUsersEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiAdminUsersEnabled } from './apiClient.js'
 
 /** True when admin user management should use the API (flag on and a real backend session). */
 export const canUseAdminUsersApi = () => isApiAdminUsersEnabled() && Boolean(getAccessToken())

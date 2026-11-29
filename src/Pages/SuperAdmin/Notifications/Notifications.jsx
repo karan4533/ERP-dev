@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import NotificationsListView from '../../../Common/Notifications/NotificationsListView'
+import { IntegrationNotice, PageHeader } from '../../../Common/ui'
 import {
     STAFF_NOTIFICATIONS,
     STAFF_NOTIFICATION_TYPES,
@@ -53,8 +54,8 @@ const Notifications = () => {
         )
     }
 
-    if (answer.key !== requestKey) return <p className='text-[#667085]'>Loading notifications…</p>
-    if (answer.error) return <p className='text-[#B42318]'>{answer.error}</p>
+    if (answer.key !== requestKey) return <p className='text-sm text-[var(--erp-muted)]'>Loading notifications…</p>
+    if (answer.error) return <p className='text-sm text-[#B42318]'>{answer.error}</p>
 
     const handleOpen = (record) => {
         if (record.isRead) return
@@ -71,20 +72,24 @@ const Notifications = () => {
     }
 
     return (
-        <div className='space-y-4'>
-            <div className='bg-white rounded-2xl shadow-md p-4'>
-                <p className='text-sm text-[#667085]'>
-                    Connected to the school notification API. New activity approvals, leave decisions, escalations, and tasks for Super Admin appear here and in the header bell.
-                </p>
-            </div>
+        <section className='space-y-5'>
+            <PageHeader
+                title='Notifications'
+                description='Super Admin inbox for activity approvals, escalations, leave requests, and system alerts.'
+            />
+            <IntegrationNotice
+                state='live'
+                title='Connected to school notification inbox'
+                description='New activity approvals, leave decisions, escalations, and tasks for Super Admin appear here and in the header bell.'
+            />
             <NotificationsListView
                 notifications={answer.items}
                 notificationTypes={NOTIFICATION_TYPES}
                 typeBadgeColor={typeBadgeColor}
                 onOpen={handleOpen}
-                emptyMessage='Inbox is empty — no Super Admin notifications yet. Submit a cultural/sports activity as Admin, or a leave request that routes to Super Admin, to see a live alert here.'
+                emptyMessage='Inbox is empty — no Super Admin notifications yet.'
             />
-        </div>
+        </section>
     )
 }
 

@@ -1,5 +1,5 @@
-import { getVehicleOptions, VEHICLE_TYPES } from '../VehicleManagement/vehicleManagementData'
-import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus'
+import { getVehicleOptions, VEHICLE_TYPES } from '../VehicleManagement/vehicleManagementData.js'
+import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus.js'
 
 export const MAINTENANCE_STATUSES = ['Scheduled', 'Pending', 'Completed', 'Cancelled']
 
@@ -24,7 +24,7 @@ export {
     deleteServiceCenter,
     hydrateServiceCentersFromApi,
     SERVICE_CENTERS_STORAGE_KEY,
-} from './serviceCentersData'
+} from './serviceCentersData.js'
 
 /** @deprecated Use getServiceCenters() — kept for static imports */
 export const SERVICE_CENTERS = [
@@ -150,7 +150,7 @@ export async function upsertMaintenanceRecord(record, options = {}) {
     const result = await saveMaintenanceRecords(next)
 
     if (syncApproval) {
-        const { syncApprovalFromVehicleMaintenance } = await import('../RequestApprovals/requestApprovalsData')
+        const { syncApprovalFromVehicleMaintenance } = await import('../RequestApprovals/requestApprovalsData.js')
         await syncApprovalFromVehicleMaintenance(nextRecord)
     }
 
@@ -167,4 +167,3 @@ export async function deleteMaintenanceRecord(id) {
 }
 
 export const MAINTENANCE_RECORDS = DEFAULT_MAINTENANCE_RECORDS
-

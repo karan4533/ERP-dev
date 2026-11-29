@@ -1,12 +1,13 @@
 import EmployeeDatabaseListView from '../../../Common/UserDatabase/EmployeeDatabaseListView'
-import { ROUTE_BASE, isTeacherDatabaseRecord } from './teacherDatabaseData'
+import { ROUTE_BASE, TEACHER_DEPARTMENT_FILTER } from './teacherDatabaseData'
 
 const TeachersList = () => (
     <EmployeeDatabaseListView
         routeBase={ROUTE_BASE}
-        title='Staff Database'
-        subtitle='All teaching and non-teaching staff from HR and User Creation. Filter by staff type or role.'
-        isTeachingStaff={isTeacherDatabaseRecord}
+        title='Teacher Database'
+        subtitle='Teachers created through User Creation appear here automatically.'
+        fixedDepartmentFilter={TEACHER_DEPARTMENT_FILTER}
+        showDepartmentFilter={false}
     />
 )
 

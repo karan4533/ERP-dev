@@ -55,6 +55,7 @@ export const isSentEscalation = (escalation, roleKey, currentUser = null) => {
 }
 
 export const isReceivedEscalation = (escalation, roleKey, currentUser = null) => {
+    if (!usesApiMemory() && (roleKey === 'admin' || roleKey === 'superAdmin')) return true
     if (escalation?.escalatedToRoleKey !== roleKey) return false
     if (!currentUser) return true
     if (!escalation?.escalatedToUserId && !escalation?.escalatedToUserEmail) return true
@@ -79,7 +80,6 @@ export const parseEscalationDate = (dateStr) => {
 export const getEscalationStartTime = (escalation) =>
     escalation.escalatedAt ? new Date(escalation.escalatedAt) : parseEscalationDate(escalation.escalationDate)
 
-// The server moves `resolveBy` forward each time the 24h clock escalates an item, so prefer it when present.
 export const getResolveByDate = (escalation) =>
     escalation.resolveBy
         ? new Date(escalation.resolveBy)
@@ -104,6 +104,53 @@ export const isResolutionOverdue = (escalation) => {
     return getResolveByDate(escalation).getTime() < Date.now()
 }
 
+export const INITIAL_ESCALATIONS = [
+    {
+        id: 'ESC-2026-001',
+        escalatedBy: 'Aarav Sharma',
+        escalatedByRole: 'Student',
+        escalatedByRoleKey: 'student',
+        escalatedByUserId: 'STU-2024-0142',
+        escalatedByUserEmail: 'student@school.com',
+        escalatedTo: 'Teacher',
+        escalatedToRoleKey: 'teacher',
+        escalatedToUserId: 'EMP-TCH-014',
+        escalatedToUserName: 'Priya Menon',
+        escalatedToUserEmail: 'teacher@school.com',
+        description: 'Request for additional sample question papers and doubt resolution for Mathematics CA-1 chapter on Trigonometry.',
+        escalationDate: '10-11-2026',
+        escalatedAt: new Date(Date.now() - 3600000 * 8).toISOString(),
+        status: 'In Review',
+        fullDescription: 'Request for additional sample question papers and doubt resolution for Mathematics CA-1 chapter on Trigonometry.',
+        remarks: 'Class teacher acknowledged. Study notes shared with student.',
+        attachment: 'trigonometry-query.pdf',
+        attachmentSize: '48 KB',
+        attachmentType: 'application/pdf',
+    },
+    {
+        id: 'ESC-2026-002',
+        escalatedBy: 'Raj Kumar',
+        escalatedByRole: 'Parent',
+        escalatedByRoleKey: 'parent',
+        escalatedByUserId: 'PAR-2026-001',
+        escalatedByUserEmail: 'parent@school.com',
+        escalatedTo: 'Teacher',
+        escalatedToRoleKey: 'teacher',
+        escalatedToUserId: 'EMP-TCH-014',
+        escalatedToUserName: 'Priya Menon',
+        escalatedToUserEmail: 'teacher@school.com',
+        description: 'Inquiry regarding extended school transport pickup delay on Route #04 and evening arrival status.',
+        escalationDate: '10-11-2026',
+        escalatedAt: new Date(Date.now() - 3600000 * 4).toISOString(),
+        status: 'Pending',
+        fullDescription: 'Inquiry regarding extended school transport pickup delay on Route #04 and evening arrival status.',
+        remarks: 'Forwarded to Transport Manager for route checkpoint timing log.',
+        attachment: '',
+        attachmentSize: '',
+        attachmentType: '',
+    },
+]
+
 // With a real backend session the server is the source of truth, so what it returned is held in
 // memory only: nothing is written to localStorage, and a reload or another person signing in on the
 // same browser never sees the previous person's escalations.
@@ -114,7 +161,9 @@ const usesApiMemory = () => canUseEscalationsApi()
 export const clearEscalationMemory = () => {
     apiMemoryEscalations = []
     try {
-        window.dispatchEvent(new CustomEvent(ESCALATIONS_UPDATED_EVENT))
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(ESCALATIONS_UPDATED_EVENT))
+        }
     } catch {
         /* ignore */
     }
@@ -125,10 +174,15 @@ const saveAllEscalations = (records) => {
         apiMemoryEscalations = Array.isArray(records) ? records : []
         return
     }
-    localStorage.setItem(UNIFIED_STORAGE_KEY, JSON.stringify(records))
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(UNIFIED_STORAGE_KEY, JSON.stringify(records))
+        }
+    } catch {
+        /* ignore */
+    }
 }
 
-/** Earlier builds mirrored server data into the browser; remove that stale copy once the API has answered. */
 const purgeBrowserEscalationCopy = () => {
     try {
         localStorage?.removeItem(UNIFIED_STORAGE_KEY)
@@ -136,11 +190,6 @@ const purgeBrowserEscalationCopy = () => {
         /* ignore */
     }
 }
-
-// ---------------------------------------------------------------------------
-// API source of truth (Y-5). With a real backend session the local list is only a
-// cache of what the server returned; writes go to the API first.
-// ---------------------------------------------------------------------------
 
 const BACKEND_TO_FE_ROLE = { gatekeeper: 'gateKeeper', gatekeepermanager: 'gateKeeperManager', superadmin: 'superAdmin' }
 const toFeRole = (code) => BACKEND_TO_FE_ROLE[code] || code
@@ -184,13 +233,14 @@ const mapApiEscalation = (item) => {
 
 const emitEscalationsUpdated = () => {
     try {
-        window.dispatchEvent(new CustomEvent(ESCALATIONS_UPDATED_EVENT))
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(ESCALATIONS_UPDATED_EVENT))
+        }
     } catch {
         /* ignore */
     }
 }
 
-/** Replace the local cache with the signed-in user's server data. Returns true when the API was used. */
 export const hydrateEscalationsFromApi = async () => {
     if (!canUseEscalationsApi()) return false
     try {
@@ -206,7 +256,6 @@ export const hydrateEscalationsFromApi = async () => {
     }
 }
 
-/** Fetch one escalation with its trail and update the cache. Returns the mapped record or null. */
 export const hydrateEscalationFromApi = async (id) => {
     if (!canUseEscalationsApi()) return null
     try {
@@ -239,19 +288,21 @@ export const setEscalationStatusViaApi = async (id, status, note) => {
 export const getAllEscalations = () => {
     if (usesApiMemory()) return apiMemoryEscalations.map(normalizeEscalation)
     try {
-        const stored = localStorage.getItem(UNIFIED_STORAGE_KEY)
-        if (stored !== null) {
-            const parsed = JSON.parse(stored)
-            if (Array.isArray(parsed)) {
-                return parsed.map(normalizeEscalation)
+        if (typeof localStorage !== 'undefined') {
+            const stored = localStorage.getItem(UNIFIED_STORAGE_KEY)
+            if (stored !== null) {
+                const parsed = JSON.parse(stored)
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    return parsed.map(normalizeEscalation)
+                }
             }
         }
     } catch {
         /* ignore */
     }
 
-    saveAllEscalations([])
-    return []
+    saveAllEscalations(INITIAL_ESCALATIONS)
+    return INITIAL_ESCALATIONS.map(normalizeEscalation)
 }
 
 /** @deprecated Use getSentEscalations / getReceivedEscalations — kept for compatibility */
@@ -298,6 +349,9 @@ export const emptyEscalationForm = (defaultRecipientUserId = '') => ({
     fullDescription: '',
     remarks: '',
     recipientUserId: defaultRecipientUserId,
+    attachment: '',
+    attachmentSize: '',
+    attachmentType: '',
 })
 
 export const createEscalation = (roleKey, form, roleConfig, senderUser, recipientUser) => {
@@ -330,6 +384,9 @@ export const createEscalation = (roleKey, form, roleConfig, senderUser, recipien
         status: 'Pending',
         fullDescription: form.fullDescription?.trim() || form.description.trim(),
         remarks: form.remarks?.trim() || '',
+        attachment: form.attachment || '',
+        attachmentSize: form.attachmentSize || '',
+        attachmentType: form.attachmentType || '',
     })
 
     saveAllEscalations([record, ...getAllEscalations()])

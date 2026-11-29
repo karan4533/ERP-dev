@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiCalendarEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiCalendarEnabled } from './apiClient.js'
 
 export const canUseCalendarApi = () => isApiCalendarEnabled() && Boolean(getAccessToken())
 

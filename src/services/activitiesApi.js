@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiActivitiesEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiActivitiesEnabled } from './apiClient.js'
 
 export const canUseActivitiesApi = () => isApiActivitiesEnabled() && Boolean(getAccessToken())
 

@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiEscalationsEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiEscalationsEnabled } from './apiClient.js'
 
 /** True when the escalation API should be used (flag on and a real backend session exists). */
 export const canUseEscalationsApi = () => isApiEscalationsEnabled() && Boolean(getAccessToken())

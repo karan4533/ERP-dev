@@ -5,7 +5,9 @@ export const CLASS_CATALOG_UPDATED_EVENT = 'schoolerp-class-catalog-updated'
 
 const emitClassCatalogUpdated = () => {
     try {
-        window.dispatchEvent(new CustomEvent(CLASS_CATALOG_UPDATED_EVENT))
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(CLASS_CATALOG_UPDATED_EVENT))
+        }
     } catch {
         /* ignore */
     }
@@ -23,15 +25,17 @@ const classKey = (value) => String(value || '').trim().toLowerCase().replace(/^(
 
 const loadCatalog = () => {
     try {
-        const stored = localStorage.getItem(STORAGE_KEY)
-        if (stored) {
-            const parsed = JSON.parse(stored)
-            return {
-                classes: Array.isArray(parsed.classes) ? parsed.classes : [],
-                sections: Array.isArray(parsed.sections) ? parsed.sections : [],
-                subjects: Array.isArray(parsed.subjects) ? parsed.subjects : [],
-                assignments: Array.isArray(parsed.assignments) ? parsed.assignments : [],
-                classDetails: Array.isArray(parsed.classDetails) ? parsed.classDetails : [],
+        if (typeof localStorage !== 'undefined') {
+            const stored = localStorage.getItem(STORAGE_KEY)
+            if (stored) {
+                const parsed = JSON.parse(stored)
+                return {
+                    classes: Array.isArray(parsed.classes) ? parsed.classes : [],
+                    sections: Array.isArray(parsed.sections) ? parsed.sections : [],
+                    subjects: Array.isArray(parsed.subjects) ? parsed.subjects : [],
+                    assignments: Array.isArray(parsed.assignments) ? parsed.assignments : [],
+                    classDetails: Array.isArray(parsed.classDetails) ? parsed.classDetails : [],
+                }
             }
         }
     } catch {
@@ -41,7 +45,13 @@ const loadCatalog = () => {
 }
 
 const saveCatalog = (catalog) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(catalog))
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(catalog))
+        }
+    } catch {
+        /* ignore */
+    }
 }
 
 export const getClasses = () => loadCatalog().classes
@@ -79,10 +89,6 @@ export const getClassDetails = () => loadCatalog().classDetails
 export const getClassDetailsById = (id) =>
     getClassDetails().find((item) => item.id === id) ?? null
 
-/**
- * Active section names for one class from the mirrored Class Details catalog.
- * Falls back to the flat campus section list when the class is not in the catalog yet.
- */
 export const getSectionsForClass = (className) => {
     const key = classKey(className)
     if (!key) return getSections()
@@ -161,16 +167,6 @@ export const saveClassDetails = (payload) => {
     return { success: true, record }
 }
 
-/**
- * Mirrors the server's classes and sections into this browser catalog so the screens that still
- * read it (student allocation, assigned classes, activities, lesson plans, documents) offer the
- * same classes. The server is the source of truth for a mirrored class: its name, sections,
- * capacities, room and class teacher all come from the server. `records` must be the complete list
- * of ACTIVE classes of the current academic year, so an API-sourced class that is no longer in it
- * (deactivated, deleted or from an old year) leaves the browser catalog and the other screens'
- * dropdowns. Entries created only in the browser (no `apiId`) are never removed. Writes only when
- * something changed.
- */
 export const mirrorApiClassDetails = (records) => {
     const catalog = loadCatalog()
     const before = JSON.stringify(catalog)
@@ -180,9 +176,6 @@ export const mirrorApiClassDetails = (records) => {
     const stale = catalog.classDetails.filter(isStale)
     catalog.classDetails = catalog.classDetails.filter((item) => !isStale(item))
 
-    // The flat class and section lists (getClasses, getSections) feed the other screens' dropdowns and
-    // only ever grow, so a class the server no longer lists must leave them too, unless something that
-    // is still here uses the name.
     if (stale.length > 0) {
         const keepClass = new Set()
         const keepSection = new Set()
@@ -250,7 +243,6 @@ export const mirrorApiClassDetails = (records) => {
         saveCatalog(catalog)
         emitClassCatalogUpdated()
     } else {
-        // Still notify listeners so a late-mounted screen after login hydrate can re-read.
         emitClassCatalogUpdated()
     }
 }
@@ -263,7 +255,6 @@ export const removeClassDetails = (id) => {
     catalog.classDetails = catalog.classDetails.filter((item) => item.id !== id)
     catalog.assignments = catalog.assignments.filter((item) => item.className !== target.className)
 
-    // Rebuild class/section lists from remaining details + leftover standalone entries used by subjects/assignments
     const remainingClasses = new Set(catalog.classDetails.map((item) => item.className))
     const remainingSections = new Set()
     catalog.classDetails.forEach((detail) => {

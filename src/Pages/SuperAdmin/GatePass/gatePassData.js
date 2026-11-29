@@ -1,18 +1,14 @@
-import { getStudentGatePasses, hydrateStudentGatePassesFromApi } from '../../FrontOffice/GatePass/gatePassData'
+import { getStudentGatePasses } from '../../FrontOffice/GatePass/gatePassData.js'
+import { getHostelGatePasses } from '../../FrontOffice/HostelGatePass/hostelGatePassData.js'
+import { getMaterialGatePasses } from '../../FrontOffice/MaterialGatePass/materialGatePassData.js'
 import {
-    getHostelApprovalStatus,
-    getHostelGatePasses,
-    hydrateHostelGatePassesFromApi,
-} from '../../FrontOffice/HostelGatePass/hostelGatePassData'
-import {
-    getMaterialGatePasses,
-    hydrateMaterialGatePassesFromApi,
-} from '../../FrontOffice/MaterialGatePass/materialGatePassData'
-import { frontOfficeApiOn } from '../../FrontOffice/frontOfficeStore'
+    frontOfficeApiOn,
+    hydrateFrontOfficeCollection,
+    peekFrontOfficeCollection,
+} from '../../FrontOffice/frontOfficeStore.js'
 
 export const ROUTE_BASE = '/super-admin/gate-pass'
 
-/** Read-only gate pass list is shared by Super Admin and the Joint Director Assistant. */
 export const getGatePassRouteBase = () => {
     const path = typeof window !== 'undefined' ? String(window.location.pathname || '') : ''
     if (path.startsWith('/joint-director-assistant')) return '/joint-director-assistant/gate-pass'
@@ -37,6 +33,18 @@ export const passCategoryBadgeColor = {
     Material: 'bg-[#FF980033] text-[#FF9800]',
 }
 
+const getHostelApprovalStatus = (record) => {
+    if (['Pending', 'Approved', 'Rejected'].includes(record?.approvalStatus)) {
+        return record.approvalStatus
+    }
+    if (record?.parentApproval === 'Approved' || record?.parentApproval === 'Rejected') {
+        return record.parentApproval
+    }
+    return record?.principalApproval
+        || (record?.wardenApproval && record.wardenApproval !== 'Pending' ? record.wardenApproval : null)
+        || 'Pending'
+}
+
 const toListItem = (record) => ({
     id: record.id,
     passCategory: record.passCategory,
@@ -50,51 +58,54 @@ const toListItem = (record) => ({
     details: record,
 })
 
-/** Pull student / hostel / material gate passes from the same Front Office SoT (API when signed in). */
 export const hydrateAllGatePassesFromApi = async () => {
     if (frontOfficeApiOn()) {
         await Promise.all([
-            hydrateStudentGatePassesFromApi(),
-            hydrateHostelGatePassesFromApi(),
-            hydrateMaterialGatePassesFromApi(),
+            hydrateFrontOfficeCollection('student-gate-passes'),
+            hydrateFrontOfficeCollection('hostel-gate-passes'),
+            hydrateFrontOfficeCollection('material-gate-passes'),
         ])
     }
     return getAllGatePasses()
 }
 
 export const getAllGatePasses = () => {
-    const studentItems = getStudentGatePasses().map((record) =>
+    const api = frontOfficeApiOn()
+    const rawStudents = api ? peekFrontOfficeCollection('student-gate-passes') : getStudentGatePasses()
+    const rawHostels = api ? peekFrontOfficeCollection('hostel-gate-passes') : getHostelGatePasses()
+    const rawMaterials = api ? peekFrontOfficeCollection('material-gate-passes') : getMaterialGatePasses()
+
+    const studentItems = rawStudents.map((record) =>
         toListItem({
             ...record,
             id: `student-${record.id}`,
             passCategory: 'Student',
-            passId: record.gatePassId || record.id,
+            passId: record.gatePassId || record.passId || record.id,
             createdBy: record.createdBy || 'Front Office',
         }),
     )
-    const hostelItems = getHostelGatePasses().map((record) =>
+    const hostelItems = rawHostels.map((record) =>
         toListItem({
             ...record,
             id: `hostel-${record.id}`,
             passCategory: 'Hostel',
-            passId: record.gatePassId,
-            // Before check-out the meaningful state is the Parent / Principal decision.
+            passId: record.gatePassId || record.id,
             status: record.status && record.status !== 'Pending' ? record.status : getHostelApprovalStatus(record),
         }),
     )
-    const materialItems = getMaterialGatePasses().map((record) =>
+    const materialItems = rawMaterials.map((record) =>
         toListItem({
             ...record,
             id: `material-${record.id}`,
             passCategory: 'Material',
-            passId: record.mgpNo,
+            passId: record.mgpNo || record.id,
         }),
     )
 
     return [...studentItems, ...hostelItems, ...materialItems].sort((a, b) => {
         const dateA = a.createdAt ?? a.date ?? ''
         const dateB = b.createdAt ?? b.date ?? ''
-        return dateB.localeCompare(dateA)
+        return String(dateB).localeCompare(String(dateA))
     })
 }
 

@@ -1,17 +1,16 @@
-import React, { useState, useEffect } from 'react'
-import CommonHeader from '../Common/CommonHeader/CommonHeader'
-import CommonSidebar from '../Common/CommonSidebar/CommonSidebar'
+import { useEffect, useState } from 'react'
 import HRRoutes from '../Routes/HRRoutes'
+import { useLocation } from 'react-router-dom'
+import FinancialContextBar from '../Common/Finance/FinancialContextBar'
+import { IntegrationNotice } from '../Common/ui'
+import AppShell from './AppShell'
 import { getHrHydrateError, hydrateHrStore } from '../Pages/HR/domain/hrStore'
 
 const HRLayout = () => {
-    const [sidebarHidden, setSidebarHidden] = useState(() => window.innerWidth < 1024)
+    const { pathname } = useLocation()
+    const isPayroll = pathname.startsWith('/hr/payroll')
     const [hrReady, setHrReady] = useState(false)
     const [hrError, setHrError] = useState(null)
-
-    const toggleSidebar = () => {
-        setSidebarHidden((prevState) => !prevState)
-    }
 
     useEffect(() => {
         let live = true
@@ -19,70 +18,48 @@ const HRLayout = () => {
         setHrError(null)
         hydrateHrStore()
             .then(() => {
-                if (live) {
-                    setHrReady(true)
-                    setHrError(null)
-                }
+                if (live) setHrReady(true)
             })
             .catch((error) => {
-                if (live) {
-                    setHrReady(false)
-                    setHrError(error?.message || getHrHydrateError() || 'HR API failed')
-                }
+                if (live) setHrError(error?.message || getHrHydrateError() || 'HR API failed to load')
             })
         return () => {
             live = false
         }
     }, [])
 
-    useEffect(() => {
-        const handleResize = () => {
-            if (window.innerWidth < 1024) {
-                setSidebarHidden(true)
-            } else {
-                setSidebarHidden(false)
-            }
-        }
-
-        window.addEventListener('resize', handleResize)
-        return () => window.removeEventListener('resize', handleResize)
-    }, [])
-
     return (
-        <div className='bg-white min-h-screen font-sans'>
-            <CommonSidebar toggleSidebar={toggleSidebar} sidebarHidden={sidebarHidden} />
-            <CommonHeader toggleSidebar={toggleSidebar} sidebarHidden={sidebarHidden} />
-
-            {!sidebarHidden && (
-                <div
-                    className='fixed inset-0 bg-black/50 z-10 transition-all ease-in-out duration-200 lg:hidden'
-                    onClick={() => setSidebarHidden(true)}
+        <AppShell roleKey='hr'>
+            {hrError ? (
+                <IntegrationNotice
+                    state='failed'
+                    title='HR data could not be loaded from the API'
+                    description={`${hrError} Changes are not saved while the API is unavailable. Start the backend and refresh.`}
+                    action={(
+                        <button type='button' className='text-sm font-semibold underline' onClick={() => window.location.reload()}>
+                            Retry
+                        </button>
+                    )}
+                />
+            ) : !hrReady ? (
+                <IntegrationNotice state='syncing' title='Loading HR records' description='Fetching employees, leave and payroll from the QMIS API.' />
+            ) : isPayroll ? (
+                <FinancialContextBar
+                    label='Payroll processing context'
+                    period='September 2026'
+                    lockState='Open'
+                    source='QMIS API (PostgreSQL)'
+                    integration='Connected'
+                />
+            ) : (
+                <IntegrationNotice
+                    state='connected'
+                    title='HR workspace connected to the QMIS API'
+                    description='Employees, leave, payroll and HR workflow records are read from and saved to the backend database.'
                 />
             )}
-
-            <main
-                className={`transition-all ease-in-out duration-200 bg-[#f9f9f9] min-h-screen pt-18 ml-0 ${sidebarHidden ? 'lg:ml-[90px]' : 'lg:ml-[280px]'}`}
-            >
-                <div className="p-3 font-inter">
-                    {hrError && (
-                        <div className='mb-4 rounded-xl border border-[#FF5722] bg-[#FF57221A] p-4 text-sm text-[#B42318]'>
-                            <p className='font-semibold'>HR API is the source of truth — load failed</p>
-                            <p className='mt-1'>{hrError}</p>
-                            <p className='mt-2 text-xs'>localStorage is not used for employees, leave, or payroll. Start the backend and refresh.</p>
-                            <button
-                                type='button'
-                                className='mt-3 text-sm font-medium text-[#515DEF] underline cursor-pointer'
-                                onClick={() => window.location.reload()}
-                            >
-                                Retry
-                            </button>
-                        </div>
-                    )}
-                    {!hrError && !hrReady && <p className="p-4 text-sm text-[#667085]">Loading HR records from API…</p>}
-                    {hrReady && !hrError ? <HRRoutes /> : null}
-                </div>
-            </main>
-        </div>
+            {hrReady ? <HRRoutes /> : null}
+        </AppShell>
     )
 }
 

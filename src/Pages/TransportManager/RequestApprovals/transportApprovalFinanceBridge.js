@@ -1,6 +1,6 @@
-import { formatCurrency, parseRupeeAmount } from '../../AccountHead/financeDomain/financeHelpers'
-import { loadFinanceState, saveFinanceState } from '../../AccountHead/financeDomain/financeStorage'
-import { upsertTransportExpense } from '../TransportExpenses/transportExpensesData'
+import { formatCurrency, parseRupeeAmount } from '../../AccountHead/financeDomain/financeHelpers.js'
+import { loadFinanceState, saveFinanceState } from '../../AccountHead/financeDomain/financeStorage.js'
+import { upsertTransportExpense } from '../TransportExpenses/transportExpensesData.js'
 
 const toAmountLabel = (value) => {
     const numeric = parseRupeeAmount(value)

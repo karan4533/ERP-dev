@@ -1,10 +1,10 @@
-import { ensureCampusSeed, hydrateCampusKey, usesCampusApiForKey, persistCampusJson } from '../../../services/campusJsonStore'
-import { nextPrefixedId, formatTransportDate, hydrateTransportRows } from '../../TransportManager/transportCampus'
+import { ensureCampusSeed, hydrateCampusKey, usesCampusApiForKey, persistCampusJson } from '../../../services/campusJsonStore.js'
+import { nextPrefixedId, formatTransportDate, hydrateTransportRows } from '../../TransportManager/transportCampus.js'
 import {
     TRANSPORT_APPROVAL_REQUESTS_STORAGE_KEY,
     upsertApprovalRequest,
-} from '../../TransportManager/RequestApprovals/requestApprovalsData'
-import { getDriverDefaultFormValues } from '../driverProfileData'
+} from '../../TransportManager/RequestApprovals/requestApprovalsData.js'
+import { getDriverDefaultFormValues } from '../driverProfileData.js'
 
 export const APPROVAL_STATUSES = ['Pending', 'Approved', 'Rejected']
 export const FUEL_LEVEL_OPTIONS = ['100%', '90%', '80%', '70%', '60%', '50%', '40%', '30%', '20%', '10%']
@@ -33,10 +33,10 @@ export function getDefaultDriver(userEmail = '') {
 
 /** @deprecated use getDefaultDriver(email) */
 export const DEFAULT_DRIVER = {
-    vehicleNumber: '',
-    driverName: '',
-    driverId: '',
-    assignedRoute: '',
+    vehicleNumber: 'TN-09-AB-4521',
+    driverName: 'Sandy Selva',
+    driverId: 'VAN-1001',
+    assignedRoute: 'Route 5 — North Campus',
 }
 
 export const getFuelRequestById = (id) =>

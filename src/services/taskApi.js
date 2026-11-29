@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiTasksEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiTasksEnabled } from './apiClient.js'
 
 /** True when the task API should be used (flag on and a real backend session exists). */
 export const canUseTasksApi = () => isApiTasksEnabled() && Boolean(getAccessToken())

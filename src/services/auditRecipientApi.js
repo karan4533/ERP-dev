@@ -1,5 +1,5 @@
-import { apiRequest } from './apiClient'
-import { uploadProfileImage } from './filesApi'
+import { apiRequest } from './apiClient.js'
+import { uploadProfileImage } from './filesApi.js'
 
 const enc = encodeURIComponent
 

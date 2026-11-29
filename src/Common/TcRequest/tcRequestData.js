@@ -77,6 +77,49 @@ const SEED_REQUESTS = [
     },
 ]
 
+export const DEFAULT_NOC_CLEARANCES = [
+    {
+        departmentKey: 'finance',
+        department: 'Finance & Accounts',
+        manager: 'Ramesh K. (Account Head)',
+        status: 'Cleared',
+        remarks: 'All term fees, exam fees, and annual dues cleared. 0 balance outstanding.',
+        date: '11-06-2026',
+    },
+    {
+        departmentKey: 'library',
+        department: 'Library Information Center',
+        manager: 'Saraswati N. (Librarian)',
+        status: 'Cleared',
+        remarks: 'All borrowed books returned in good condition. 0 library dues.',
+        date: '11-06-2026',
+    },
+    {
+        departmentKey: 'transport',
+        department: 'Transport Logistics',
+        manager: 'Balwant Singh (Transport Manager)',
+        status: 'Cleared',
+        remarks: 'Bus pass returned. Route 12 fleet fees settled.',
+        date: '12-06-2026',
+    },
+    {
+        departmentKey: 'stores',
+        department: 'Stores & Inventory',
+        manager: 'Prakash Rao (Stationery Store Manager)',
+        status: 'Cleared',
+        remarks: 'Science lab kit and sports uniforms accounted for.',
+        date: '12-06-2026',
+    },
+    {
+        departmentKey: 'academics',
+        department: 'Academics & Examination',
+        manager: 'Sunita Sharma (Academic Coordinator)',
+        status: 'Cleared',
+        remarks: 'Cumulative grade sheet signed. Attendance eligibility certified.',
+        date: '12-06-2026',
+    },
+]
+
 let apiRequests = []
 
 const mapApiRequest = (row) => ({
@@ -98,7 +141,7 @@ const mapApiRequest = (row) => ({
 export const hydrateTcRequestsFromApi = async () => {
     apiRequests = (await listTcRequestsApi()).map(mapApiRequest)
     try {
-        sessionStorage.removeItem(STORAGE_KEY)
+        if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(STORAGE_KEY)
     } catch {
         /* ignore */
     }
@@ -138,20 +181,44 @@ export const rejectTcRequestAtPrmViaApi = async (ref, remarks) => {
 const loadRequests = () => {
     if (canUseTcApi()) return [...apiRequests]
     try {
-        const stored = sessionStorage.getItem(STORAGE_KEY)
-        if (stored) {
-            return JSON.parse(stored)
+        if (typeof sessionStorage !== 'undefined') {
+            const stored = sessionStorage.getItem(STORAGE_KEY)
+            if (stored) {
+                const parsed = JSON.parse(stored)
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    return parsed.map((item) => ({
+                        ...item,
+                        nocClearances: item.nocClearances || DEFAULT_NOC_CLEARANCES,
+                    }))
+                }
+            }
         }
     } catch {
         // ignore parse errors
     }
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_REQUESTS))
-    return [...SEED_REQUESTS]
+    const seeded = SEED_REQUESTS.map((item) => ({
+        ...item,
+        nocClearances: DEFAULT_NOC_CLEARANCES,
+    }))
+    try {
+        if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(STORAGE_KEY, JSON.stringify(seeded))
+        }
+    } catch {
+        /* ignore */
+    }
+    return seeded
 }
 
 const saveRequests = (requests) => {
     if (canUseTcApi()) return
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(requests))
+    try {
+        if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(STORAGE_KEY, JSON.stringify(requests))
+        }
+    } catch {
+        /* ignore */
+    }
 }
 
 export const getAllTcRequests = () => loadRequests()
@@ -229,14 +296,14 @@ export const createTcRequest = async ({
     const newRequest = {
         id: requestId,
         requestId,
-        studentId,
+        studentId: studentId || `STU-2026-${Math.floor(1000 + Math.random() * 9000)}`,
         studentName,
         classSection,
-        admissionNumber,
+        admissionNumber: admissionNumber || `ADM-2026-${Math.floor(1000 + Math.random() * 9000)}`,
         reason,
         transferTo,
         lastDateOfAttendance,
-        requestedBy,
+        requestedBy: requestedBy || 'Parent',
         requestedOn: formatToday(),
         status: 'Pending PRM Review',
         prmRemarks: '',
@@ -247,10 +314,44 @@ export const createTcRequest = async ({
         tcNumber: '',
         tcIssuedDate: '',
         tcDocumentName: '',
+        nocClearances: DEFAULT_NOC_CLEARANCES.map((c) => ({
+            ...c,
+            status: 'Pending',
+            remarks: 'Awaiting department verification',
+            date: formatToday(),
+        })),
     }
     requests.unshift(newRequest)
     saveRequests(requests)
     return newRequest
+}
+
+export const updateNocClearance = (id, departmentKey, newStatus, remarks = '') => {
+    const requests = loadRequests()
+    const index = requests.findIndex((request) => request.id === id)
+    if (index === -1) return null
+
+    const req = requests[index]
+    const clearances = (req.nocClearances || DEFAULT_NOC_CLEARANCES).map((c) => {
+        if (c.departmentKey === departmentKey) {
+            return {
+                ...c,
+                status: newStatus,
+                remarks: remarks || (newStatus === 'Cleared' ? 'Verified and clearance approved.' : 'Dues or pending documents to be settled.'),
+                date: formatToday(),
+            }
+        }
+        return c
+    })
+
+    const allCleared = clearances.every((c) => c.status === 'Cleared')
+    requests[index] = {
+        ...req,
+        nocClearances: clearances,
+        allClearancesApproved: allCleared,
+    }
+    saveRequests(requests)
+    return requests[index]
 }
 
 export const forwardTcRequestToSuperAdmin = (id, prmRemarks = '') => {

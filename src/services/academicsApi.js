@@ -1,7 +1,7 @@
-import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient.js'
 
 export const isApiAcademicsEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_ACADEMICS
+    const explicit = import.meta.env?.VITE_USE_API_ACADEMICS
     if (explicit !== undefined && explicit !== '') return String(explicit) === 'true'
     return isApiAuthEnabled()
 }

@@ -1,5 +1,5 @@
-import { ApiError, apiRequest, getAccessToken, isApiClassDetailsEnabled } from './apiClient'
-import { mirrorApiClassDetails } from '../Common/RBAC/academicsCatalogData'
+import { ApiError, apiRequest, getAccessToken, isApiClassDetailsEnabled } from './apiClient.js'
+import { mirrorApiClassDetails } from '../Common/RBAC/academicsCatalogData.js'
 
 /** True when Class Details should use the masters API (flag on and a real backend session). */
 export const canUseClassDetailsApi = () => isApiClassDetailsEnabled() && Boolean(getAccessToken())

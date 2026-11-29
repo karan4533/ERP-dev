@@ -4,7 +4,7 @@ import {
     hydrateCampusKey,
     usesCampusApiForKey,
     persistCampusJson,
-} from '../../services/campusJsonStore'
+} from '../../services/campusJsonStore.js'
 
 /**
  * Transport collections: in API mode never inject demo seed into memory or the DB.

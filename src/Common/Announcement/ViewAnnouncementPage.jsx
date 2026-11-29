@@ -1,8 +1,18 @@
 import { useState } from 'react'
+import { ArrowLeft, FileText } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { ArrowLeft } from 'lucide-react'
-import pdf_icon from '../../assets/images/pdf-icon.png'
+import FeedbackState from '../ui/FeedbackState'
+import FormField from '../ui/FormField'
+import IntegrationNotice from '../ui/IntegrationNotice'
+import PageHeader from '../ui/PageHeader'
+import StatusBadge from '../ui/StatusBadge'
+import Surface from '../ui/Surface'
+import WorkflowContextBar from '../ui/WorkflowContextBar'
+import WorkflowTimeline from '../ui/WorkflowTimeline'
+import { parseWorkflowDate } from '../ui/workflow'
+import { ensureSeed, saveJson } from '../demoDomain/storage'
+import { openStoredDocument } from '../../services/documentsApi'
 import {
     acknowledgeAnnouncementViaApi,
     getAnnouncementById,
@@ -11,24 +21,15 @@ import {
 } from './announcementData'
 import { getAnnouncementRoutes } from './announcementConfigs'
 import { useAnnouncementDetail } from './useAnnouncementRecords'
-import { openStoredDocument } from '../../services/documentsApi'
-import { ensureSeed, saveJson } from '../demoDomain/storage'
-
-const Section = ({ title, children }) => (
-    <div className='bg-white rounded-2xl shadow-md p-4'>
-        <h2 className='text-xl font-semibold text-black mb-6'>{title}</h2>
-        {children}
-    </div>
-)
 
 const Field = ({ label, value }) => (
-    <div className='flex flex-col gap-y-1'>
-        <span className='text-base font-medium text-[#808080]'>{label}</span>
-        <span className='text-sm text-[#1E1E1E] whitespace-pre-wrap wrap-break-word'>{value || '-'}</span>
+    <div>
+        <dt className='text-xs font-medium text-[var(--erp-muted)]'>{label}</dt>
+        <dd className='mt-1 whitespace-pre-wrap break-words text-sm font-medium text-[var(--erp-ink)]'>{value || '—'}</dd>
     </div>
 )
 
-const NO_ANNOUNCEMENT = { acknowledged: false, replies: [], attachmentUrl: '' }
+const NO_ANNOUNCEMENT = { acknowledged: false, replies: [], attachmentUrl: '', createdAt: '', announcementDate: '', sentBy: '', category: '' }
 const NO_UPDATE = { at: '', row: { id: '' } }
 
 export default function ViewAnnouncementPage({ roleKey }) {
@@ -47,12 +48,12 @@ export default function ViewAnnouncementPage({ roleKey }) {
     const [responses, setResponses] = useState(() => (api ? {} : ensureSeed(storageKey, {})))
     const [reply, setReply] = useState('')
     const [busy, setBusy] = useState(false)
-    // On the server the thread is the announcement's own acknowledgement and replies; otherwise it is browser-only.
     // (`shown` is never null: the React Compiler reads its fields before the null check would run.)
     const shown = announcement ?? NO_ANNOUNCEMENT
     const thread = api
-        ? { acknowledged: Boolean(shown.acknowledged), replies: shown.replies ?? [] }
+        ? { acknowledged: Boolean(shown.acknowledged), acknowledgedAt: shown.acknowledgedAt || null, replies: shown.replies ?? [] }
         : responses[id] || { acknowledged: false, replies: [] }
+    const acknowledgementRequired = shown.requireAcknowledgement !== false
 
     const failMessage = (fallback) => (caught) =>
         toast.error(caught?.status === 404 ? 'This announcement is no longer available.' : caught?.message || fallback)
@@ -73,7 +74,7 @@ export default function ViewAnnouncementPage({ roleKey }) {
         const next = { ...responses, [id]: { ...thread, acknowledged: true, acknowledgedAt: new Date().toISOString() } }
         setResponses(next)
         saveJson(storageKey, next)
-        toast.success('Announcement acknowledged.')
+        toast.success('Announcement acknowledged in this browser.')
     }
 
     const sendReply = async () => {
@@ -96,7 +97,7 @@ export default function ViewAnnouncementPage({ roleKey }) {
         setResponses(next)
         saveJson(storageKey, next)
         setReply('')
-        toast.success('Reply saved on this announcement.')
+        toast.success('Reply saved in this browser.')
     }
 
     const openAttachment = () => {
@@ -105,72 +106,166 @@ export default function ViewAnnouncementPage({ roleKey }) {
         )
     }
 
-    return (
-        <section className='space-y-6'>
-            <button
-                type='button'
-                onClick={() => navigate(routes.list)}
-                className='inline-flex items-center gap-2 text-sm text-[#515DEF] border border-[#515DEF] rounded-md px-4 py-2 hover:bg-[#515DEF] hover:text-white transition-colors cursor-pointer'
-            >
-                <ArrowLeft size={18} />
-                Back to list
-            </button>
+    const publishedAt = parseWorkflowDate(shown.createdAt || shown.announcementDate)?.toISOString() || null
+    const timelineEvents = [
+        {
+            id: 'published',
+            label: 'Announcement published',
+            actor: shown.sentBy,
+            timestamp: publishedAt,
+            description: shown.category,
+            tone: 'info',
+            current: acknowledgementRequired && !thread.acknowledged && thread.replies.length === 0,
+        },
+        ...(acknowledgementRequired && thread.acknowledged ? [{
+            id: 'acknowledged',
+            label: 'Acknowledged',
+            actor: roleKey,
+            timestamp: thread.acknowledgedAt || null,
+            description: '',
+            tone: 'success',
+            current: thread.replies.length === 0,
+        }] : []),
+        ...thread.replies.map((item, index) => ({
+            id: `reply-${index}`,
+            label: 'Reply saved',
+            actor: item.by,
+            timestamp: item.at,
+            description: item.text,
+            tone: 'info',
+            current: index === thread.replies.length - 1,
+        })),
+    ]
 
-            {status === 'loading' ? (
-                <div className='bg-white rounded-2xl shadow-md p-8 text-center text-[#667085]'>Loading announcement…</div>
-            ) : status === 'error' && !notFound ? (
-                <div className='bg-white rounded-2xl shadow-md p-8 text-center text-[#B42318]'>{error}</div>
-            ) : !announcement ? (
-                <div className='bg-white rounded-2xl shadow-md p-8 text-center text-[#667085]'>Announcement not found.</div>
-            ) : (
-                <>
-                    <div className='bg-white rounded-2xl shadow-md p-4'>
-                        <h1 className='text-2xl font-semibold text-black'>{announcement.title}</h1>
-                        <p className='text-sm text-[#667085] mt-2'>{announcement.id} · {announcement.category}</p>
-                    </div>
-                    <Section title='Announcement Details'>
-                        <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6'>
-                            <Field label='Announcement ID' value={announcement.id} />
-                            <Field label='Title' value={announcement.title} />
+    if (status === 'loading') {
+        return (
+            <section className='space-y-5'>
+                <button type='button' onClick={() => navigate(routes.list)} className='inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--erp-line-strong)] bg-white px-3 text-sm font-semibold text-[var(--erp-ink)]'>
+                    <ArrowLeft aria-hidden='true' size={17} /> Back to announcements
+                </button>
+                <Surface className='p-8 text-center text-sm text-[var(--erp-muted)]'>Loading announcement…</Surface>
+            </section>
+        )
+    }
+
+    if (status === 'error' && !notFound) {
+        return (
+            <section className='space-y-5'>
+                <button type='button' onClick={() => navigate(routes.list)} className='inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--erp-line-strong)] bg-white px-3 text-sm font-semibold text-[var(--erp-ink)]'>
+                    <ArrowLeft aria-hidden='true' size={17} /> Back to announcements
+                </button>
+                <FeedbackState kind='error' title='Unable to load announcement' description={error} />
+            </section>
+        )
+    }
+
+    if (!announcement) {
+        return (
+            <section className='space-y-5'>
+                <button type='button' onClick={() => navigate(routes.list)} className='inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--erp-line-strong)] bg-white px-3 text-sm font-semibold text-[var(--erp-ink)]'>
+                    <ArrowLeft aria-hidden='true' size={17} /> Back to announcements
+                </button>
+                <FeedbackState kind='permission' title='Announcement unavailable' description='This announcement does not exist or is not addressed to your role.' />
+            </section>
+        )
+    }
+
+    return (
+        <section className='space-y-5'>
+            <PageHeader
+                title={announcement.title}
+                description={`${announcement.id} · ${announcement.category}`}
+                status='published'
+                context={`Published by ${announcement.sentBy}`}
+                meta={!acknowledgementRequired ? <StatusBadge status='neutral' label='Acknowledgement not required' /> : thread.acknowledged ? <StatusBadge status='complete' label={api ? 'Acknowledged' : 'Acknowledged locally'} /> : <StatusBadge status='pending' label='Acknowledgement pending' />}
+                actions={(
+                    <button type='button' onClick={() => navigate(routes.list)} className='inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--erp-line-strong)] bg-white px-3 text-sm font-semibold text-[var(--erp-ink)]'>
+                        <ArrowLeft aria-hidden='true' size={17} /> Back to announcements
+                    </button>
+                )}
+            />
+
+            {!api && (
+                <IntegrationNotice
+                    state='demo'
+                    title='Acknowledgements and replies are local'
+                    description='This screen does not deliver acknowledgements or replies to the sender. Production messaging and receipt tracking require the backend communication service.'
+                />
+            )}
+
+            <WorkflowContextBar
+                owner={announcement.sentBy}
+                due={announcement.announcementDate}
+                nextAction={!acknowledgementRequired ? 'Read or add a reply' : thread.acknowledged ? 'Review or add a reply' : 'Read and acknowledge'}
+            />
+
+            <div className='grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(20rem,0.6fr)]'>
+                <div className='space-y-5'>
+                    <Surface title='Announcement details' contentClassName='p-4 sm:p-5'>
+                        <dl className='grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'>
                             <Field label='Category' value={announcement.category} />
-                            <Field label='Sent By' value={announcement.sentBy} />
-                            <Field label='Date' value={announcement.announcementDate} />
-                            <div className='lg:col-span-3'><Field label='Message' value={announcement.message} /></div>
-                            <div className='lg:col-span-3'>
-                                <div className='flex flex-col gap-y-1'>
-                                    <span className='text-base font-medium text-[#808080]'>Attachment</span>
+                            <Field label='Published by' value={announcement.sentBy} />
+                            <Field label='Published date' value={announcement.announcementDate} />
+                            <Field label='Priority' value={announcement.priority || 'Normal'} />
+                            <Field label='Audience' value={announcement.audienceLabel || 'Campus audience'} />
+                            <Field label='Acknowledgement' value={acknowledgementRequired ? 'Requested' : 'Not required'} />
+                            <div className='sm:col-span-2 lg:col-span-3'><Field label='Message' value={announcement.message} /></div>
+                            <div className='sm:col-span-2 lg:col-span-3'>
+                                <dt className='text-xs font-medium text-[var(--erp-muted)]'>Attachment</dt>
+                                <dd className='mt-1'>
                                     {announcement.attachmentName ? (
-                                        <span className='flex items-center gap-x-2 text-sm text-[#1E1E1E]'>
-                                            <img src={pdf_icon} alt='attachment' className='w-6 h-6' />
-                                            {announcement.attachmentName}
-                                            {announcement.attachmentUrl ? (
+                                        <span className='inline-flex items-center gap-2 text-sm font-medium text-[var(--erp-ink)]'>
+                                            <FileText aria-hidden='true' size={18} /> {announcement.attachmentName}
+                                            {shown.attachmentUrl ? (
                                                 <button
                                                     type='button'
                                                     onClick={openAttachment}
-                                                    className='text-[#515DEF] text-xs underline cursor-pointer'
+                                                    className='text-xs font-semibold text-[var(--erp-indigo)] underline cursor-pointer'
                                                 >
                                                     View file
                                                 </button>
                                             ) : null}
                                         </span>
-                                    ) : (
-                                        <span className='text-sm text-[#1E1E1E]'>-</span>
-                                    )}
+                                    ) : <span className='text-sm text-[var(--erp-muted)]'>No attachment</span>}
+                                </dd>
+                            </div>
+                        </dl>
+                    </Surface>
+
+                    <Surface title='Your response' description={api ? 'Responses and acknowledgements are saved to the server.' : 'Responses below stay in this browser until the communication API is connected.'} contentClassName='p-4 sm:p-5'>
+                        <div className='flex flex-col gap-4'>
+                            {acknowledgementRequired && (
+                                <div className='flex flex-wrap items-center justify-between gap-3'>
+                                    <StatusBadge status={thread.acknowledged ? 'complete' : 'pending'} label={thread.acknowledged ? 'Acknowledged' : 'Not acknowledged'} />
+                                    <button
+                                        type='button'
+                                        onClick={acknowledge}
+                                        disabled={thread.acknowledged || busy}
+                                        className='min-h-10 rounded-lg bg-[var(--erp-indigo)] px-4 text-sm font-semibold text-white disabled:opacity-50 cursor-pointer'
+                                    >
+                                        {thread.acknowledged ? 'Acknowledged' : 'Acknowledge announcement'}
+                                    </button>
                                 </div>
+                            )}
+                            <FormField id='announcement-reply' label='Reply' hint={api ? 'Saved on this announcement thread.' : 'Saved locally; it is not delivered to the sender.'}>
+                                <textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={3} className='w-full rounded-lg border border-[var(--erp-line-strong)] px-3 py-2 text-sm text-[var(--erp-ink)]' placeholder='Add a concise response…' />
+                            </FormField>
+                            <div className='flex justify-end'>
+                                <button
+                                    type='button'
+                                    onClick={sendReply}
+                                    disabled={!reply.trim() || busy}
+                                    className='min-h-10 rounded-lg border border-[var(--erp-indigo)] px-4 text-sm font-semibold text-[var(--erp-indigo)] disabled:opacity-50 cursor-pointer'
+                                >
+                                    {api ? 'Send reply' : 'Save local reply'}
+                                </button>
                             </div>
                         </div>
-                    </Section>
-                    <Section title='Response'>
-                        <p className='text-sm text-[#667085] mb-3'>{thread.acknowledged ? 'Acknowledged' : 'Not acknowledged'}</p>
-                        <button type='button' onClick={acknowledge} className='bg-[#515DEF] text-white text-sm px-4 py-2 rounded-md cursor-pointer'>Acknowledge</button>
-                        <div className='mt-4 space-y-2'>
-                            {thread.replies.map((item, index) => <p key={index} className='text-sm text-[#1E1E1E]'>{item.by}: {item.text}</p>)}
-                            <textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={2} className='w-full border border-[#D9D9D9] rounded-md px-2 py-2 text-sm' placeholder='Reply' />
-                            <button type='button' onClick={sendReply} className='border border-[#515DEF] text-[#515DEF] text-sm px-4 py-2 rounded-md cursor-pointer'>Reply</button>
-                        </div>
-                    </Section>
-                </>
-            )}
+                    </Surface>
+                </div>
+
+                <WorkflowTimeline events={timelineEvents} description={api ? 'Publication, acknowledgement, and reply activity from the server.' : 'Publication and local response activity recorded for this browser.'} />
+            </div>
         </section>
     )
 }

@@ -1,5 +1,5 @@
-import { canUseAcademicsApi } from './academicsApi'
-import { uploadFileWithProgress } from './filesApi'
+import { canUseAcademicsApi } from './academicsApi.js'
+import { uploadFileWithProgress } from './filesApi.js'
 
 /** Linked /files resource_type for each academics deliverable collection. */
 export const ACADEMIC_ATTACHMENT_RESOURCE = {

@@ -1,6 +1,6 @@
-import { apiRequest, getAccessToken, isApiAdminAttendanceEnabled } from './apiClient'
-import { listAttendanceApi } from './attendanceApi'
-import { listStudentsApi } from './studentsApi'
+import { apiRequest, getAccessToken, isApiAdminAttendanceEnabled } from './apiClient.js'
+import { listAttendanceApi } from './attendanceApi.js'
+import { listStudentsApi } from './studentsApi.js'
 
 /** True when the Administrator attendance lists should read the server (flag on + real session). */
 export const canUseAdminAttendanceApi = () => isApiAdminAttendanceEnabled() && Boolean(getAccessToken())

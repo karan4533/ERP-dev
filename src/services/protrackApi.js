@@ -1,7 +1,7 @@
-import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient.js'
 
 export const isApiProtrackEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_PROTRACK
+    const explicit = import.meta.env?.VITE_USE_API_PROTRACK
     if (explicit !== undefined && explicit !== '') return String(explicit) === 'true'
     return isApiAuthEnabled()
 }

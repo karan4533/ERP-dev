@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiTcEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiTcEnabled } from './apiClient.js'
 
 export const canUseTcApi = () => isApiTcEnabled() && Boolean(getAccessToken())
 

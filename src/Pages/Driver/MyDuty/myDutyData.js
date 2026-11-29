@@ -1,6 +1,6 @@
-import { getAccessToken, isApiAuthEnabled } from '../../../services/apiClient'
-import { hydrateCampusKey, loadCampusJson, saveCampusJson, usesCampusApiForKey } from '../../../services/campusJsonStore'
-import { liveArray } from '../../../Common/RBAC/liveArray'
+import { getAccessToken, isApiAuthEnabled } from '../../../services/apiClient.js'
+import { hydrateCampusKey, loadCampusJson, saveCampusJson, usesCampusApiForKey } from '../../../services/campusJsonStore.js'
+import { liveArray } from '../../../Common/RBAC/liveArray.js'
 
 export const SHIFTS = ['Morning', 'Afternoon', 'Evening']
 
@@ -123,7 +123,6 @@ export function saveMyDuties(rows) {
     return saveCampusJson('schoolerp-transport-driver-my-duties-v1', rows)
 }
 
-/** Persist status onto TM Assign Duty collection so Parent/Student Track Bus can hide completed trips. */
 export async function setMyDutyStatus(dutyId, dutyStatus) {
     const status = String(dutyStatus || '').trim() || 'Assigned'
     const assigned = loadCampusJson(ASSIGNED_DUTIES_KEY, []).map(asDuty)
@@ -163,7 +162,6 @@ export function hydrateMyDutiesFromApi() {
         hydrateCampusKey(ASSIGNED_DUTIES_KEY, []),
     ]).then(() => true)
 }
-/** Prefer getMyDuties() — empty when API mode is on (never DEFAULT_MY_DUTIES). */
 export const MY_DUTIES = liveArray(getMyDuties)
 
 export const dutyStatusBadgeColor = {

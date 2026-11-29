@@ -1,4 +1,4 @@
-import { getTransportRows, hydrateTransportRows, nextPrefixedId, saveTransportRows } from '../transportCampus'
+import { getTransportRows, hydrateTransportRows, nextPrefixedId, saveTransportRows } from '../transportCampus.js'
 
 export const DEFAULT_SERVICE_CENTERS = [
     'Chennai Automotive Service — Velachery',

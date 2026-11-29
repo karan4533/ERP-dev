@@ -118,6 +118,7 @@ export const filterRowsForLogType = (rows, logType) => {
 
 export const cacheLiveAuditRows = (rows) => {
     try {
+        if (typeof sessionStorage === 'undefined') return
         sessionStorage.setItem(CACHE_KEY, JSON.stringify(Array.isArray(rows) ? rows : []))
     } catch {
         /* ignore quota */
@@ -126,6 +127,7 @@ export const cacheLiveAuditRows = (rows) => {
 
 export const readCachedLiveAuditRows = () => {
     try {
+        if (typeof sessionStorage === 'undefined') return []
         const raw = sessionStorage.getItem(CACHE_KEY)
         if (!raw) return []
         const parsed = JSON.parse(raw)

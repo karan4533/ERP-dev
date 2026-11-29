@@ -14,6 +14,7 @@ export {
     deleteUnitTest,
     filterUnitTests,
     formatTestDate,
+    calculateGrade,
 } from '../../Teacher/UnitTests/unitTestsData'
 
 export const ROUTE_BASE = '/coordinator/unit-tests'

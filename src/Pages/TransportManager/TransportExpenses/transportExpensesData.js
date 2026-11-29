@@ -1,9 +1,8 @@
-import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus'
-import { getVehicleOptions } from '../VehicleManagement/vehicleManagementData'
+import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus.js'
+import { getVehicleOptions } from '../VehicleManagement/vehicleManagementData.js'
 
 export const PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Cheque']
 
-/** @deprecated Use getExpenseVehicleOptions() */
 export const VEHICLE_OPTIONS = []
 
 export function getExpenseVehicleOptions() {
@@ -32,9 +31,8 @@ export const SERVICE_TYPES = [
     'Battery Replacement',
 ]
 
-export { getServiceCenters as getExpenseServiceCenters } from '../VehicleMaintenance/serviceCentersData'
+export { getServiceCenters as getExpenseServiceCenters } from '../VehicleMaintenance/serviceCentersData.js'
 
-/** @deprecated Use getExpenseServiceCenters() */
 export const SERVICE_CENTERS = [
     'Chennai Automotive Service — Velachery',
     'TN Transport Works — Guindy',
@@ -289,7 +287,6 @@ export async function deleteTransportExpense(id) {
 export const getFuelExpenseById = (id) => getFuelExpenses().find((item) => item.id === id) ?? null
 export const getServiceExpenseById = (id) => getServiceExpenses().find((item) => item.id === id) ?? null
 export const getOtherExpenseById = (id) => getOtherExpenses().find((item) => item.id === id) ?? null
-/** Static seed / fallback — list pages should call getters after hydrate */
 export const FUEL_EXPENSES = DEFAULT_FUEL_EXPENSES
 export const SERVICE_EXPENSES = DEFAULT_SERVICE_EXPENSES
 export const OTHER_EXPENSES = DEFAULT_OTHER_EXPENSES

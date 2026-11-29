@@ -1,5 +1,6 @@
-import AddAnnouncementForm from '../../../Common/Announcement/AddAnnouncementForm'
+import { Navigate } from 'react-router-dom'
+import { getAnnouncementRoutes } from '../../../Common/Announcement/announcementConfigs'
 
-const AddAnnouncement = () => <AddAnnouncementForm roleKey='director' />
-
-export default AddAnnouncement
+export default function AddAnnouncement() {
+    return <Navigate to={getAnnouncementRoutes('director').list} replace />
+}

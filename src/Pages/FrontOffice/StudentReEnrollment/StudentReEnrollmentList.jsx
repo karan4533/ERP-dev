@@ -1,27 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Download, EllipsisIcon, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, EllipsisIcon, Plus } from 'lucide-react'
 import Dropdown from '../../../Common/CommonComponents/Dropdown'
 import ExportModal from '../../../Common/CommonComponents/ExportModal'
-import ListPagination from '../../../Common/CommonComponents/ListPagination'
-import { useListPagination } from '../../../Common/useListPagination'
-import { emptyListMessage } from '../../../Common/listPagination'
 import EditRequestModal from '../../../Common/CommonComponents/EditRequestModal'
 import DeleteRequestModal from '../../../Common/CommonComponents/DeleteRequestModal'
+import { useAuth } from '../../../Context/AuthContext'
+import { canRoleDelete } from '../../../Common/RBAC/actionPermissions'
 import {
     ADD_ROUTE,
     ROUTE_BASE,
     STATUS_OPTIONS,
     getReEnrollments,
-    hydrateReEnrollmentsFromApi,
     statusBadgeColor,
 } from './studentReEnrollmentData'
-import { frontOfficeApiOn } from '../frontOfficeStore'
 
 const StudentReEnrollmentList = () => {
+    const { role } = useAuth()
+    const canDelete = canRoleDelete(role)
     const location = useLocation()
-    const [records, setRecords] = useState(() => (frontOfficeApiOn() ? [] : getReEnrollments()))
-    const [loadError, setLoadError] = useState('')
+    const [records, setRecords] = useState(() => getReEnrollments())
     const [search, setSearch] = useState('')
     const [statusFilter, setStatusFilter] = useState('')
     const [exportModal, setExportModal] = useState(false)
@@ -29,28 +27,7 @@ const StudentReEnrollmentList = () => {
     const [deleteRequestModal, setDeleteRequestModal] = useState(false)
 
     useEffect(() => {
-        if (!frontOfficeApiOn()) {
-            setRecords(getReEnrollments())
-            setLoadError('')
-            return undefined
-        }
-        let active = true
-        hydrateReEnrollmentsFromApi()
-            .then(() => {
-                if (active) {
-                    setRecords(getReEnrollments())
-                    setLoadError('')
-                }
-            })
-            .catch((error) => {
-                if (active) {
-                    setRecords([])
-                    setLoadError(error?.message || 'Could not load re-enrollment records.')
-                }
-            })
-        return () => {
-            active = false
-        }
+        setRecords(getReEnrollments())
     }, [location.key])
 
     const filteredRecords = useMemo(() => {
@@ -62,11 +39,9 @@ const StudentReEnrollmentList = () => {
             return haystack.includes(query)
         })
     }, [records, search, statusFilter])
-    const pagination = useListPagination(filteredRecords, { resetKey: `${search}|${statusFilter}` })
 
     return (
         <section>
-            {loadError ? <p className='text-sm text-[#B42318] mb-3'>{loadError}</p> : null}
             <div className='bg-white rounded-2xl shadow-md p-4'>
                 <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'>
                     <div className='flex flex-col gap-y-2'>
@@ -150,10 +125,10 @@ const StudentReEnrollmentList = () => {
                         <tbody>
                             {filteredRecords.length === 0 ? (
                                 <tr>
-                                    <td colSpan={10} className='px-2 py-8 text-center text-[#667085]'>{emptyListMessage(records.length)}</td>
+                                    <td colSpan={10} className='px-2 py-8 text-center text-[#667085]'>No re-enrollment records found.</td>
                                 </tr>
                             ) : (
-                                pagination.rows.map((record) => (
+                                filteredRecords.map((record) => (
                                     <tr key={record.id} className='border-b text-[#667085] border-[#f2f4f7] hover:bg-[#f2f4f7]'>
                                         <td className='px-2 py-4 rounded-s-lg'>{record.id}</td>
                                         <td className='px-2 py-4'>{record.admissionNumber}</td>
@@ -176,7 +151,9 @@ const StudentReEnrollmentList = () => {
                                             <Dropdown buttonContent={<EllipsisIcon size={16} className='text-black' />}>
                                                 <NavLink to={`${ROUTE_BASE}/view/${record.id}`} className='block w-full text-left p-2 hover:bg-[#515DEF] hover:text-white rounded cursor-pointer'>View</NavLink>
                                                 <NavLink to={`${ROUTE_BASE}/edit/${record.id}`} className='block w-full text-left p-2 hover:bg-[#515DEF] hover:text-white rounded cursor-pointer'>Edit</NavLink>
-                                                <button type='button' onClick={() => setDeleteRequestModal(true)} className='w-full text-left p-2 hover:bg-[#515DEF] hover:text-white rounded cursor-pointer'>Delete</button>
+                                                {canDelete && (
+                                                    <button type='button' onClick={() => setDeleteRequestModal(true)} className='w-full text-left p-2 hover:bg-[#515DEF] hover:text-white rounded cursor-pointer'>Delete</button>
+                                                )}
                                             </Dropdown>
                                         </td>
                                     </tr>
@@ -187,24 +164,18 @@ const StudentReEnrollmentList = () => {
                 </div>
             </div>
 
-            <ListPagination pagination={pagination} showPageSize />
+            <div className='flex justify-between items-center px-4 mt-4'>
+                <p className='text-sm font-medium text-[#515DEF]'>Showing {filteredRecords.length} entries</p>
+                <div className='flex gap-x-2'>
+                    <button type='button' className='size-8 flex justify-center items-center p-2 bg-white text-[#515DEF] border border-[#E2E8F0] hover:bg-[#515DEF] hover:text-white rounded-full cursor-pointer'><ChevronLeft size={16} /></button>
+                    <button type='button' className='size-8 flex justify-center items-center p-2 bg-[#515DEF] text-white border border-[#515DEF] rounded-full cursor-pointer'>1</button>
+                    <button type='button' className='size-8 flex justify-center items-center p-2 bg-white text-[#515DEF] border border-[#E2E8F0] hover:bg-[#515DEF] hover:text-white rounded-full cursor-pointer'><ChevronRight size={16} /></button>
+                </div>
+            </div>
 
-            <ExportModal
-                exportModal={exportModal}
-                setExportModal={setExportModal}
-                filename='student-re-enrollments'
-                rows={filteredRecords.map((r) => ({
-                    id: r.id || r.publicId,
-                    studentName: r.studentName,
-                    admissionNumber: r.admissionNumber || r.studentId,
-                    classSection: r.classSection,
-                    status: r.status,
-                    date: r.date || r.requestedOn,
-                }))}
-                exportDescription={<>You are exporting {filteredRecords.length} record{filteredRecords.length === 1 ? '' : 's'}.</>}
-            />
+            <ExportModal exportModal={exportModal} setExportModal={setExportModal} />
             <EditRequestModal editRequestModal={editRequestModal} setEditRequestModal={setEditRequestModal} />
-            <DeleteRequestModal deleteRequestModal={deleteRequestModal} setDeleteRequestModal={setDeleteRequestModal} />
+            {canDelete && <DeleteRequestModal deleteRequestModal={deleteRequestModal} setDeleteRequestModal={setDeleteRequestModal} />}
         </section>
     )
 }

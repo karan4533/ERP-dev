@@ -62,7 +62,14 @@ import {
     approveAttendanceRegularization,
     rejectAttendanceRegularization,
     directAdminAttendanceOverride,
-    getAuthorizedCorrectionRequests
+    getAuthorizedCorrectionRequests,
+    ATTENDANCE_LEAVE_UPDATED_EVENT,
+    isAttendanceLeaveApiMode,
+    hydrateAttendanceLeaveFromApi,
+    submitLeaveRequestViaApi,
+    decideLeaveRequestViaApi,
+    roleKeyOf,
+    apiRoleLabel
 } from './attendanceLeaveData'
 
 // Helpers for badges
@@ -103,6 +110,8 @@ const getAttendanceStatusBadge = (status) => {
 }
 
 export default function AttendanceAndLeaveWorkspace({ defaultTab = 'overview', roleOverride = null }) {
+    // Reads mutable module-level stores during render; compiler memoisation would ignore refreshKey.
+    'use no memo'
     const { role: authRole, email: authEmail, name: authName } = useAuth()
     const activeRole = (roleOverride || authRole || 'teacher').trim().toLowerCase()
     const roleLabel = getProfileLabel(activeRole)
@@ -122,7 +131,9 @@ export default function AttendanceAndLeaveWorkspace({ defaultTab = 'overview', r
     const currentUserName = authName || currentEmployee?.name || roleLabel
 
     // Permission flags
-    const isFullAccessRole = FULL_ACCESS_MANAGEMENT_ROLES.includes(activeRole)
+    const apiMode = isAttendanceLeaveApiMode()
+    const roleKey = roleKeyOf(activeRole)
+    const isFullAccessRole = FULL_ACCESS_MANAGEMENT_ROLES.some((r) => roleKeyOf(r) === roleKey)
     const isDeptHead = [
         'coordinator',
         'stationery-store-manager',
@@ -134,11 +145,16 @@ export default function AttendanceAndLeaveWorkspace({ defaultTab = 'overview', r
         'maintenance-manager',
         'maintenancemanager',
         'canteen-manager'
-    ].includes(activeRole)
+    ].some((r) => roleKeyOf(r) === roleKey)
 
     const isManagementOrHR = isFullAccessRole || isDeptHead
     const canManagePolicies = canUserManagePolicies(activeRole)
-    const canApproveOrReject = activeRole === 'hr' || activeRole === 'super-admin'
+    const canApproveOrReject = roleKey === 'hr' || roleKey === 'superadmin'
+    // On the server each request is decided by the role it is waiting on (department head, then HR).
+    const canDecideRequest = (req) =>
+        apiMode
+            ? req?.status === 'Pending' && roleKeyOf(req?.approverRole) === roleKey
+            : canApproveOrReject
 
     // Resolve initial active tab based on defaultTab prop
     const getInitialTab = () => {
@@ -179,6 +195,23 @@ export default function AttendanceAndLeaveWorkspace({ defaultTab = 'overview', r
     const refreshData = () => {
         setRefreshKey((k) => k + 1)
     }
+
+    useEffect(() => {
+        const onUpdated = () => setRefreshKey((k) => k + 1)
+        window.addEventListener(ATTENDANCE_LEAVE_UPDATED_EVENT, onUpdated)
+        return () => window.removeEventListener(ATTENDANCE_LEAVE_UPDATED_EVENT, onUpdated)
+    }, [])
+
+    useEffect(() => {
+        if (!apiMode) return undefined
+        let cancelled = false
+        hydrateAttendanceLeaveFromApi({ employeeId: currentUserId, name: currentUserName }).catch((err) => {
+            if (!cancelled) notify(`Could not load attendance and leave from the server: ${err?.message || 'request failed'}`)
+        })
+        return () => {
+            cancelled = true
+        }
+    }, [apiMode, currentUserId, currentUserName])
 
     // Role-Aware Dynamic KPIs
     const kpis = useMemo(() => {
@@ -466,7 +499,7 @@ export default function AttendanceAndLeaveWorkspace({ defaultTab = 'overview', r
                             onCancelRequest={(requestId) => {
                                 const res = cancelLeaveRequest(requestId, 'Cancelled by employee')
                                 refreshData()
-                                notify('Leave request cancelled.')
+                                notify(res?.success === false ? res.message : 'Leave request cancelled.')
                             }}
                         />
                     )}
@@ -493,15 +526,17 @@ export default function AttendanceAndLeaveWorkspace({ defaultTab = 'overview', r
                             employeeBalance={employeeBalance}
                             canManagePolicies={canManagePolicies}
                             canApproveOrReject={canApproveOrReject}
+                            canDecideRequest={canDecideRequest}
+                            apiMode={apiMode}
                             onReview={(req) => {
                                 setSelectedLeaveRequest(req)
                                 setIsReviewModalOpen(true)
                             }}
                             onApply={() => setIsApplyModalOpen(true)}
                             onCancelMyRequest={(requestId) => {
-                                cancelLeaveRequest(requestId, 'Cancelled by employee')
+                                const res = cancelLeaveRequest(requestId, 'Cancelled by employee')
                                 refreshData()
-                                notify('Your leave request has been cancelled.')
+                                notify(res?.success === false ? res.message : 'Your leave request has been cancelled.')
                             }}
                             onAdjustBalance={() => setIsAdjustBalanceModalOpen(true)}
                         />
@@ -527,11 +562,12 @@ export default function AttendanceAndLeaveWorkspace({ defaultTab = 'overview', r
                     currentEmployee={currentEmployee}
                     employeeBalance={employeeBalance}
                     isHR={canManagePolicies}
+                    apiMode={apiMode}
                     onClose={() => setIsApplyModalOpen(false)}
                     onSuccess={(newReq) => {
                         setIsApplyModalOpen(false)
                         refreshData()
-                        notify(`Leave application submitted successfully (Ref: ${newReq.id})`)
+                        notify(`Leave application submitted successfully (Ref: ${newReq.leaveRequestId || newReq.id})`)
                     }}
                 />
             )}
@@ -541,7 +577,8 @@ export default function AttendanceAndLeaveWorkspace({ defaultTab = 'overview', r
                 <ReviewLeaveModal
                     request={selectedLeaveRequest}
                     approverName={currentUserName}
-                    isHR={canApproveOrReject}
+                    isHR={canDecideRequest(selectedLeaveRequest)}
+                    apiMode={apiMode}
                     userRole={activeRole}
                     onClose={() => {
                         setIsReviewModalOpen(false)
@@ -551,7 +588,12 @@ export default function AttendanceAndLeaveWorkspace({ defaultTab = 'overview', r
                         setIsReviewModalOpen(false)
                         setSelectedLeaveRequest(null)
                         refreshData()
-                        notify(`Leave request ${updated.id} marked as ${updated.status}`)
+                        const ref = updated.leaveRequestId || updated.id
+                        notify(
+                            apiMode && updated.status === 'Pending'
+                                ? `Leave request ${ref} approved at your level and sent to ${apiRoleLabel(updated.approverRole) || 'the next approver'}.`
+                                : `Leave request ${ref} marked as ${updated.status}`
+                        )
                     }}
                 />
             )}
@@ -954,10 +996,11 @@ function MyLeaveView({ currentEmployee, employeeBalance, myLeaveRequests, onAppl
                             ) : (
                                 myLeaveRequests.map((req) => {
                                     const b = getStatusBadge(req.status)
-                                    const canCancel = req.status === 'Pending' || req.status === 'Approved'
+                                    // Requests filed on the server cannot be cancelled there.
+                                    const canCancel = !req.fromApi && (req.status === 'Pending' || req.status === 'Approved')
                                     return (
                                         <tr key={req.id} className="hover:bg-slate-50">
-                                            <td className="py-2.5 px-3 font-mono font-bold text-slate-700">{req.id}</td>
+                                            <td className="py-2.5 px-3 font-mono font-bold text-slate-700">{req.leaveRequestId || req.id}</td>
                                             <td className="py-2.5 px-3 font-semibold text-slate-800">
                                                 {req.leaveCategory || req.leaveType}
                                             </td>
@@ -1207,6 +1250,8 @@ function ManagementLeaveView({
     employeeBalance,
     canManagePolicies,
     canApproveOrReject,
+    canDecideRequest = () => canApproveOrReject,
+    apiMode = false,
     onReview,
     onApply,
     onCancelMyRequest,
@@ -1371,7 +1416,7 @@ function ManagementLeaveView({
                                                     {req.approverRemarks || req.reviewRemarks || '—'}
                                                 </td>
                                                 <td className="py-2.5 px-3 text-right">
-                                                    {req.status === 'Pending' ? (
+                                                    {req.status === 'Pending' && !req.fromApi ? (
                                                         <button
                                                             onClick={() => onCancelMyRequest(req.id)}
                                                             className="text-rose-600 hover:text-rose-800 font-semibold"
@@ -1394,8 +1439,17 @@ function ManagementLeaveView({
 
             {subSection === 'requests' && (
                 <div className="space-y-3">
+                    {apiMode && (
+                        <div className="p-3 bg-blue-50/80 border border-blue-200 text-blue-900 rounded-xl flex items-center gap-2 text-xs">
+                            <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                            <span>
+                                <strong>Approval chain:</strong> each request is decided by the role it is waiting on — the department head first, then HR. You can decide the requests waiting on you.
+                            </span>
+                        </div>
+                    )}
+
                     {/* View-Only Transparency Notice for Non-HR Roles */}
-                    {!canApproveOrReject && (
+                    {!apiMode && !canApproveOrReject && (
                         <div className="p-3 bg-blue-50/80 border border-blue-200 text-blue-900 rounded-xl flex items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-2">
                                 <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
@@ -1491,7 +1545,7 @@ function ManagementLeaveView({
                                                 </td>
                                                 <td className="py-2.5 px-3 text-slate-500 max-w-xs truncate">{req.reason}</td>
                                                 <td className="py-2.5 px-3 text-right">
-                                                    {canApproveOrReject ? (
+                                                    {canDecideRequest(req) ? (
                                                         <button
                                                             onClick={() => onReview(req)}
                                                             className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-[11px] shadow-sm transition"
@@ -1706,7 +1760,7 @@ function LeavePoliciesSection({ hrPolicies, onEditPolicyCategory, onRunCarryForw
 // -------------------------------------------------------------
 // APPLY LEAVE & PERMISSION MODAL (Statutory Leave & Short Absence)
 // -------------------------------------------------------------
-function ApplyLeaveModal({ currentEmployee, employeeBalance, isHR, onClose, onSuccess }) {
+function ApplyLeaveModal({ currentEmployee, employeeBalance, isHR, apiMode = false, onClose, onSuccess }) {
     const [selectedEmpId, setSelectedEmpId] = useState(currentEmployee.id)
     const emp = ENTERPRISE_EMPLOYEES.find(e => e.id === selectedEmpId) || currentEmployee
     const balance = calculateEmployeeLeaveBalance(emp.id)
@@ -1737,8 +1791,18 @@ function ApplyLeaveModal({ currentEmployee, employeeBalance, isHR, onClose, onSu
     const [errorMsg, setErrorMsg] = useState('')
     const [isSubmitting, setIsSubmitting] = useState(false)
 
-    // Designated Approver is fixed to HR as per policy
-    const designatedApprover = 'Human Resources Department (Sunita Deshmukh)'
+    // Designated Approver is fixed to HR as per policy; the server routes via the department head first
+    const designatedApprover = apiMode
+        ? 'Your department head, then Human Resources'
+        : 'Human Resources Department (Sunita Deshmukh)'
+
+    const fileRequest = async (payload) => {
+        if (!apiMode) return submitLeaveRequest(payload)
+        if (emp.id !== currentEmployee.id) {
+            throw new Error('Leave is filed by the staff member on the server. Sign in as that staff member to apply.')
+        }
+        return submitLeaveRequestViaApi(payload)
+    }
 
     // Dynamic Working Days Calculation (for standard leave)
     const calculatedWorkingDays = useMemo(() => {
@@ -1758,7 +1822,7 @@ function ApplyLeaveModal({ currentEmployee, employeeBalance, isHR, onClose, onSu
         }
     }
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault()
         setErrorMsg('')
 
@@ -1774,7 +1838,7 @@ function ApplyLeaveModal({ currentEmployee, employeeBalance, isHR, onClose, onSu
 
             setIsSubmitting(true)
             try {
-                const req = submitLeaveRequest({
+                const req = await fileRequest({
                     employeeId: emp.id,
                     employeeName: emp.name,
                     department: emp.department,
@@ -1823,7 +1887,7 @@ function ApplyLeaveModal({ currentEmployee, employeeBalance, isHR, onClose, onSu
 
         setIsSubmitting(true)
         try {
-            const req = submitLeaveRequest({
+            const req = await fileRequest({
                 employeeId: emp.id,
                 employeeName: emp.name,
                 department: emp.department,
@@ -2093,17 +2157,22 @@ function ApplyLeaveModal({ currentEmployee, employeeBalance, isHR, onClose, onSu
 // -------------------------------------------------------------
 // REVIEW / APPROVE LEAVE MODAL (Role-Aware: View-Only vs HR Decision)
 // -------------------------------------------------------------
-function ReviewLeaveModal({ request, approverName, isHR = false, userRole, onClose, onSuccess }) {
+function ReviewLeaveModal({ request, approverName, isHR = false, apiMode = false, userRole, onClose, onSuccess }) {
     const [remarks, setRemarks] = useState('')
     const [errorMsg, setErrorMsg] = useState('')
     const [isProcessing, setIsProcessing] = useState(false)
 
     const balance = calculateEmployeeLeaveBalance(request.employeeId)
     const isPerm = request.leaveTypeCode === 'PERM' || (request.leaveCategory || '').toLowerCase().includes('permission')
+    const approverLabel = apiMode
+        ? (request.approverRole ? `${apiRoleLabel(request.approverRole)} (awaiting)` : (request.chain || []).map(apiRoleLabel).join(' → ') || '—')
+        : 'Human Resources (HR)'
 
-    const handleAction = (decision) => {
+    const handleAction = async (decision) => {
         if (!isHR) {
-            setErrorMsg('Unauthorized: Only Human Resources (HR) has permission to accept or reject leave applications.')
+            setErrorMsg(apiMode
+                ? 'This request is not waiting on your role, so you cannot decide it.'
+                : 'Unauthorized: Only Human Resources (HR) has permission to accept or reject leave applications.')
             return
         }
 
@@ -2115,7 +2184,9 @@ function ReviewLeaveModal({ request, approverName, isHR = false, userRole, onClo
 
         setIsProcessing(true)
         try {
-            const res = updateLeaveRequestDecision(request.id, decision, approverName, remarks.trim(), userRole || 'hr')
+            const res = apiMode
+                ? await decideLeaveRequestViaApi(request.id, decision, remarks.trim())
+                : updateLeaveRequestDecision(request.id, decision, approverName, remarks.trim(), userRole || 'hr')
             onSuccess(res.request)
         } catch (err) {
             setErrorMsg(err.message || 'Action failed.')
@@ -2134,10 +2205,10 @@ function ReviewLeaveModal({ request, approverName, isHR = false, userRole, onClo
                             </h2>
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${isHR ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
                                 }`}>
-                                {isHR ? 'HR Decision Authority' : 'View Only'}
+                                {isHR ? (apiMode ? 'Your Decision' : 'HR Decision Authority') : 'View Only'}
                             </span>
                         </div>
-                        <p className="text-xs text-slate-500 mt-0.5">Ref #{request.id} • Submitted by {request.employeeName}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">Ref #{request.leaveRequestId || request.id} • Submitted by {request.employeeName}</p>
                     </div>
                     <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg">
                         <X className="w-5 h-5" />
@@ -2156,7 +2227,18 @@ function ReviewLeaveModal({ request, approverName, isHR = false, userRole, onClo
                         <div className="p-3 bg-blue-50 border border-blue-200 text-blue-900 rounded-xl flex items-center gap-2">
                             <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
                             <span>
-                                <strong>View-Only Mode:</strong> Department heads, PRM, and leadership have read-only visibility. As per institutional policy, final decision to accept or reject is made exclusively by Human Resources (HR).
+                                {apiMode ? (
+                                    <>
+                                        <strong>View-Only Mode:</strong>{' '}
+                                        {request.status === 'Pending' && request.approverRole
+                                            ? `This request is waiting on ${apiRoleLabel(request.approverRole)}.`
+                                            : `This request is ${String(request.status || '').toLowerCase()}.`}
+                                    </>
+                                ) : (
+                                    <>
+                                        <strong>View-Only Mode:</strong> Department heads, PRM, and leadership have read-only visibility. As per institutional policy, final decision to accept or reject is made exclusively by Human Resources (HR).
+                                    </>
+                                )}
                             </span>
                         </div>
                     )}
@@ -2191,7 +2273,7 @@ function ReviewLeaveModal({ request, approverName, isHR = false, userRole, onClo
                             </div>
                             <div>
                                 <span className="text-[10px] uppercase font-bold text-slate-400 block">Designated Approver</span>
-                                <span className="font-semibold text-emerald-700">Human Resources (HR)</span>
+                                <span className="font-semibold text-emerald-700">{approverLabel}</span>
                             </div>
                         </div>
 

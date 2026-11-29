@@ -12,6 +12,7 @@ import {
     formatRupeeAmount,
     parseRupeeAmount,
 } from '../accountingData'
+import { ConfirmAction } from '../../../../Common/ui'
 import { SummaryCards, TableCard, TablePagination, tdClass, thClass } from './AccountingShared'
 
 const toEntryIso = (row) => {
@@ -29,28 +30,34 @@ const isCashRow = (row) => {
 const EditNarrationModal = ({ row, onClose, onSave }) => {
     const [narration, setNarration] = useState(row.narration || row.description || '')
     const [reason, setReason] = useState('')
+    const [saving, setSaving] = useState(false)
+    const [error, setError] = useState('')
     const posted = String(row.status || '').toLowerCase().includes('post')
 
-    const submit = (event) => {
+    const submit = async (event) => {
         event.preventDefault()
+        if (saving) return
         if (!narration.trim()) {
-            toast.error('Narration is required.')
+            setError('Narration is required.')
             return
         }
         if (posted && !reason.trim()) {
-            toast.error('Reason is required to edit narration after posting.')
+            setError('Reason is required to edit narration after posting.')
             return
         }
-        const result = onSave({
+        setSaving(true)
+        setError('')
+        const result = await onSave({
             transactionId: row.sourceTransactionId,
             narration: narration.trim(),
             reason: reason.trim(),
         })
-        if (result?.success === false) {
-            toast.error(result.message || 'Could not update narration.')
+        setSaving(false)
+        if (!result?.success) {
+            setError(result?.message || 'Could not update narration. Nothing was changed.')
             return
         }
-        toast.success('Narration updated.')
+        toast.success('Narration updated on the Finance server.')
         onClose()
     }
 
@@ -85,16 +92,64 @@ const EditNarrationModal = ({ row, onClose, onSave }) => {
                         />
                     </label>
                 )}
+                {error && <p role='alert' className='rounded-md border border-[#F5C2C0] bg-[#FDECEC] px-3 py-2 text-sm font-medium text-[#B42318]'>{error}</p>}
                 <div className='flex justify-end gap-2'>
-                    <button type='button' onClick={onClose} className='text-sm px-4 py-2 rounded-md border border-[#D9D9D9] cursor-pointer'>Cancel</button>
-                    <button type='submit' className='text-sm px-4 py-2 rounded-md bg-[#515DEF] text-white cursor-pointer'>Save</button>
+                    <button type='button' onClick={onClose} disabled={saving} className='text-sm px-4 py-2 rounded-md border border-[#D9D9D9] cursor-pointer disabled:opacity-50'>Cancel</button>
+                    <button type='submit' disabled={saving} className='text-sm px-4 py-2 rounded-md bg-[#515DEF] text-white cursor-pointer disabled:opacity-60'>{saving ? 'Saving…' : 'Save'}</button>
                 </div>
             </form>
         </div>
     )
 }
 
-const DayBookTab = ({ entries, summary, onEditNarration }) => {
+const ReverseEntryDialog = ({ row, onClose, onConfirm }) => {
+    const [reason, setReason] = useState('')
+    const [saving, setSaving] = useState(false)
+    const [error, setError] = useState('')
+
+    const confirm = async () => {
+        if (saving || !reason.trim()) return
+        setSaving(true)
+        setError('')
+        const result = await onConfirm({ transactionId: row.sourceTransactionId, reason: reason.trim() })
+        setSaving(false)
+        if (!result?.success) {
+            setError(result?.message || 'Nothing was reversed.')
+            return
+        }
+        toast.success(`${row.voucherNo} reversed. The original entries stay in the books, with contra entries beside them.`)
+        onClose()
+    }
+
+    return (
+        <ConfirmAction
+            open
+            onClose={() => { if (!saving) onClose() }}
+            onConfirm={confirm}
+            busy={saving}
+            confirmDisabled={!reason.trim()}
+            title='Reverse this payment?'
+            description={`${row.voucherNo} · ${row.debit && row.debit !== '—' ? row.debit : row.credit}. Contra entries will be posted to the ledger and books, and the original stays visible. Nothing is deleted.`}
+            confirmLabel='Confirm reversal'
+            tone='danger'
+        >
+            {error && <p role='alert' className='mb-3 rounded-md border border-[#F5C2C0] bg-[#FDECEC] px-3 py-2 text-sm font-medium text-[#B42318]'>{error}</p>}
+            <label className='grid gap-1 text-xs font-semibold text-[#667085]'>
+                Reason (required)
+                <textarea
+                    rows={2}
+                    value={reason}
+                    disabled={saving}
+                    onChange={(event) => setReason(event.target.value)}
+                    placeholder='For example: wrong payee'
+                    className='rounded-md border border-[#D9D9D9] px-3 py-2 text-sm font-normal text-[#1E1E1E]'
+                />
+            </label>
+        </ConfirmAction>
+    )
+}
+
+const DayBookTab = ({ entries, summary, onEditNarration, onReverseTransaction, reversibleTxnIds }) => {
     const [dateFrom, setDateFrom] = useState('')
     const [dateTo, setDateTo] = useState('')
     const [paymentMethod, setPaymentMethod] = useState(DAY_BOOK_PAYMENT_METHODS[0])
@@ -104,6 +159,9 @@ const DayBookTab = ({ entries, summary, onEditNarration }) => {
     const [statusFilter, setStatusFilter] = useState(DAY_BOOK_STATUS_FILTERS[0])
     const [voucherSearch, setVoucherSearch] = useState('')
     const [editingRow, setEditingRow] = useState(null)
+    const [reversingRow, setReversingRow] = useState(null)
+    const reversedIds = useMemo(() => new Set(entries.filter((row) => row.reversalOf).map((row) => row.reversalOf)), [entries])
+    const voucherOf = (rowId) => entries.find((row) => row.id === rowId)?.voucherNo || rowId
 
     const filteredEntries = useMemo(() => {
         return entries.filter((row) => {
@@ -255,16 +313,31 @@ const DayBookTab = ({ entries, summary, onEditNarration }) => {
                                         </span>
                                     </td>
                                     <td className={`${tdClass} rounded-e-lg`}>
-                                        {row.sourceTransactionId && onEditNarration ? (
-                                            <button
-                                                type='button'
-                                                onClick={() => setEditingRow(row)}
-                                                className='text-xs font-medium text-[#515DEF] cursor-pointer'
-                                            >
-                                                Edit narration
-                                            </button>
+                                        {row.reversalOf ? (
+                                            <span className='text-xs text-[#98A2B3]'>Contra of {voucherOf(row.reversalOf)}</span>
+                                        ) : reversedIds.has(row.id) ? (
+                                            <span className='text-xs text-[#98A2B3]'>Reversed</span>
+                                        ) : row.sourceTransactionId && onEditNarration ? (
+                                            <span className='flex flex-col items-start gap-1'>
+                                                <button
+                                                    type='button'
+                                                    onClick={() => setEditingRow(row)}
+                                                    className='text-xs font-medium text-[#515DEF] cursor-pointer'
+                                                >
+                                                    Edit narration
+                                                </button>
+                                                {onReverseTransaction && reversibleTxnIds?.has(row.sourceTransactionId) && !reversedIds.has(row.id) && (
+                                                    <button
+                                                        type='button'
+                                                        onClick={() => setReversingRow(row)}
+                                                        className='text-xs font-medium text-[#B42318] cursor-pointer'
+                                                    >
+                                                        Reverse
+                                                    </button>
+                                                )}
+                                            </span>
                                         ) : (
-                                            <span className='text-xs text-[#98A2B3]'>—</span>
+                                            <span className='text-xs text-[#98A2B3]'>{reversedIds.has(row.id) ? 'Reversed' : '—'}</span>
                                         )}
                                     </td>
                                 </tr>
@@ -279,6 +352,13 @@ const DayBookTab = ({ entries, summary, onEditNarration }) => {
                     row={editingRow}
                     onClose={() => setEditingRow(null)}
                     onSave={onEditNarration}
+                />
+            )}
+            {reversingRow && (
+                <ReverseEntryDialog
+                    row={reversingRow}
+                    onClose={() => setReversingRow(null)}
+                    onConfirm={onReverseTransaction}
                 />
             )}
         </div>

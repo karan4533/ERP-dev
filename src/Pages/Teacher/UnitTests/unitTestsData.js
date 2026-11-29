@@ -9,6 +9,28 @@ export { CLASSES, SECTIONS, SUBJECTS }
 export const ROUTE_BASE = '/teacher/unit-tests'
 export const UNIT_TESTS_UPDATED_EVENT = 'schoolerp-unit-tests-updated'
 
+export const DEFAULT_UNIT_TESTS = [
+    {
+        id: 'UT-1001',
+        entryId: 'UT-1001',
+        subject: 'Mathematics',
+        className: 'Class 10',
+        section: 'A',
+        title: 'Continuous Assessment 1 (CA-1): Quadratic Equations',
+        description: 'Comprehensive evaluation of quadratic roots, discriminants, and word problems.',
+        testDate: '2026-03-15',
+        totalMarks: '50',
+        duration: '60',
+        fileName: 'Math_Class10A_CA1.pdf',
+        fileType: 'pdf',
+        teacher: 'Anita Verma',
+        teacherId: 'TEA-1001',
+        type: 'CA',
+        marksEntered: true,
+        averageScore: 42.5,
+    },
+]
+
 const normalizeRecord = (raw) => {
     const id = String(raw?.id || raw?.entryId || '').trim()
     return {
@@ -26,6 +48,11 @@ const normalizeRecord = (raw) => {
         fileType: String(raw?.fileType || 'pdf').trim() || 'pdf',
         createdBy: String(raw?.createdBy || '').trim(),
         createdAt: String(raw?.createdAt || '').trim(),
+        teacher: String(raw?.teacher || '').trim(),
+        teacherId: String(raw?.teacherId || '').trim(),
+        type: String(raw?.type || 'CA').trim(),
+        marksEntered: Boolean(raw?.marksEntered),
+        averageScore: raw?.averageScore ?? null,
     }
 }
 
@@ -95,13 +122,13 @@ export const deleteUnitTest = async (id) => {
 
 export const filterUnitTests = (items, filters) =>
     items.filter((item) => {
-        const search = filters.search.trim().toLowerCase()
+        const search = filters.search?.trim().toLowerCase() || ''
         const matchesSearch =
             !search ||
-            item.entryId.toLowerCase().includes(search) ||
-            item.title.toLowerCase().includes(search) ||
-            item.description.toLowerCase().includes(search) ||
-            item.fileName.toLowerCase().includes(search)
+            item.entryId?.toLowerCase().includes(search) ||
+            item.title?.toLowerCase().includes(search) ||
+            item.description?.toLowerCase().includes(search) ||
+            item.fileName?.toLowerCase().includes(search)
 
         const matchesSubject = !filters.subject || item.subject === filters.subject
         const matchesClass = !filters.className || item.className === filters.className
@@ -119,4 +146,16 @@ export const formatTestDate = (value) => {
         month: 'short',
         year: 'numeric',
     })
+}
+
+export const calculateGrade = (marks, totalMarks) => {
+    if (!marks || !totalMarks) return '—'
+    const pct = (Number(marks) / Number(totalMarks)) * 100
+    if (pct >= 90) return 'A+'
+    if (pct >= 80) return 'A'
+    if (pct >= 70) return 'B+'
+    if (pct >= 60) return 'B'
+    if (pct >= 50) return 'C'
+    if (pct >= 35) return 'D'
+    return 'F'
 }

@@ -20,6 +20,13 @@ export const PROCUREMENT_STATUSES = [
     'COMPLETED',
 ]
 
+const withHistory = (request) => ({
+    ...request,
+    history: Array.isArray(request.history) && request.history.length
+        ? request.history
+        : [{ at: request.createdAt || 'Seed record', actor: request.requestedBy, status: request.status, note: 'Current imported state' }],
+})
+
 const seedRequests = [
     {
         id: 'REQ-2026-0001',
@@ -67,7 +74,7 @@ function seedForKey(key) {
 }
 
 export function getProcurementRequests(key = PROCUREMENT_KEY) {
-    return ensureSeed(key, seedForKey(key))
+    return ensureSeed(key, seedForKey(key)).map(withHistory)
 }
 
 export function hydrateProcurementFromApi(key = PROCUREMENT_KEY) {
@@ -98,6 +105,7 @@ export function createProcurementRequest(input, key = PROCUREMENT_KEY) {
         poNumber: '',
         primaryApprover: input.primaryApprover || 'Department Head',
         createdAt: new Date().toISOString(),
+        history: [{ at: new Date().toISOString(), actor: input.requestedBy, status: 'QUOTATION_PENDING', note: 'Request created' }],
     }
     saveProcurement([record, ...requests], key)
     logActivity({ actor: input.requestedBy, action: 'CREATE', module: 'Procurement', recordId: record.id, details: record.title })
@@ -119,7 +127,12 @@ export function advanceProcurement(id, actor = 'Approver', key = PROCUREMENT_KEY
         poNumber = nextSerial('PO-2026-', orders, 'id')
         saveJson(PO_KEY, [{ id: poNumber, requestId: id, vendor: 'Selected vendor', amount: current.amount, status: 'PO_RAISED', date: new Date().toISOString().slice(0, 10) }, ...orders])
     }
-    const next = requests.map((item) => (item.id === id ? { ...item, status, poNumber } : item))
+    const next = requests.map((item) => (item.id === id ? {
+        ...item,
+        status,
+        poNumber,
+        history: [...(item.history || []), { at: new Date().toISOString(), actor, status, note: ` → ` }],
+    } : item))
     saveProcurement(next, key)
     logActivity({ actor, action: 'STATUS_CHANGE', module: 'Procurement', recordId: id, before: current.status, after: status })
     return next.find((item) => item.id === id)

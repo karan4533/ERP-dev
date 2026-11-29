@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient.js'
 
 /** True when the signed-in session can load own HR attendance. */
 export const canUseMyAttendanceApi = () => isApiAuthEnabled() && Boolean(getAccessToken())

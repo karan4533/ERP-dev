@@ -1,28 +1,40 @@
 const TOKEN_KEY = 'schoolerp_api_token'
 
-export const getApiBaseUrl = () =>
-    (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/v1').replace(/\/$/, '')
+const readEnv = () => {
+    try {
+        return (typeof import.meta !== 'undefined' && import.meta.env) ? import.meta.env : {}
+    } catch {
+        return {}
+    }
+}
 
-export const isApiAuthEnabled = () => String(import.meta.env.VITE_USE_API_AUTH || 'true') === 'true'
+export const getApiBaseUrl = () =>
+    (readEnv().VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/v1').replace(/\/$/, '')
+
+export const isApiAuthEnabled = () => {
+    const explicit = readEnv().VITE_USE_API_AUTH
+    if (explicit !== undefined && explicit !== '') return String(explicit) === 'true'
+    return typeof window !== 'undefined'
+}
 /**
  * Admissions enquiry/list SoT. Defaults on whenever API sign-in is on (matches other campus modules).
  * Set VITE_USE_API_ADMISSIONS=false only for the browser-only demo path.
  */
 export const isApiAdmissionsEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_ADMISSIONS
+    const explicit = readEnv().VITE_USE_API_ADMISSIONS
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
     return isApiAuthEnabled()
 }
 export const isApiFinanceEnabled = () =>
-    String(import.meta.env.VITE_USE_API_FINANCE || 'true') === 'true'
+    String(readEnv().VITE_USE_API_FINANCE || 'true') === 'true'
 /**
  * Student UIS list/detail. Defaults on whenever API sign-in is on (matches .env.example).
  * Admissions write flows stay behind VITE_USE_API_ADMISSIONS separately.
  */
 export const isApiStudentsEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_STUDENTS
+    const explicit = readEnv().VITE_USE_API_STUDENTS
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -30,7 +42,7 @@ export const isApiStudentsEnabled = () => {
 }
 /** Class attendance SoT — defaults on with students/auth API. */
 export const isApiAttendanceEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_ATTENDANCE
+    const explicit = readEnv().VITE_USE_API_ATTENDANCE
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -39,7 +51,7 @@ export const isApiAttendanceEnabled = () => {
 
 /** Leave requests SoT — defaults on with students/auth API. */
 export const isApiLeaveEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_LEAVE
+    const explicit = readEnv().VITE_USE_API_LEAVE
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -47,7 +59,7 @@ export const isApiLeaveEnabled = () => {
 }
 /** Escalations (24h clock) SoT — defaults on with students/auth API. */
 export const isApiEscalationsEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_ESCALATIONS
+    const explicit = readEnv().VITE_USE_API_ESCALATIONS
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -55,7 +67,7 @@ export const isApiEscalationsEnabled = () => {
 }
 /** Task Management SoT — defaults on with students/auth API. */
 export const isApiTasksEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_TASKS
+    const explicit = readEnv().VITE_USE_API_TASKS
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -63,7 +75,7 @@ export const isApiTasksEnabled = () => {
 }
 /** Notifications + approvals inbox — defaults on with students/auth API. */
 export const isApiNotificationsEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_NOTIFICATIONS
+    const explicit = readEnv().VITE_USE_API_NOTIFICATIONS
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -75,7 +87,7 @@ export const isApiNotificationsEnabled = () => {
  * in the browser could never sign in, so creation must go through the server.
  */
 export const isApiAdminUsersEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_ADMIN_USERS
+    const explicit = readEnv().VITE_USE_API_ADMIN_USERS
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -87,7 +99,7 @@ export const isApiAdminUsersEnabled = () => {
  * on whenever API sign-in is on; set VITE_USE_API_EMPLOYEES=false for the browser-only list.
  */
 export const isApiEmployeeDirectoryEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_EMPLOYEES
+    const explicit = readEnv().VITE_USE_API_EMPLOYEES
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -100,7 +112,7 @@ export const isApiEmployeeDirectoryEnabled = () => {
  * browser-only class catalog.
  */
 export const isApiClassDetailsEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_CLASSES
+    const explicit = readEnv().VITE_USE_API_CLASSES
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -112,7 +124,7 @@ export const isApiClassDetailsEnabled = () => {
  * whenever API sign-in is on; set VITE_USE_API_ADMIN_ATTENDANCE=false for the browser-only demo rows.
  */
 export const isApiAdminAttendanceEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_ADMIN_ATTENDANCE
+    const explicit = readEnv().VITE_USE_API_ADMIN_ATTENDANCE
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -125,7 +137,7 @@ export const isApiAdminAttendanceEnabled = () => {
  * VITE_USE_API_DOCUMENTS=false for the browser-only file-name list.
  */
 export const isApiDocumentsEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_DOCUMENTS
+    const explicit = readEnv().VITE_USE_API_DOCUMENTS
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -137,7 +149,7 @@ export const isApiDocumentsEnabled = () => {
  * signs in with a backend account. Set VITE_USE_API_ANNOUNCEMENTS=false for the browser-only list.
  */
 export const isApiAnnouncementsEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_ANNOUNCEMENTS
+    const explicit = readEnv().VITE_USE_API_ANNOUNCEMENTS
     if (explicit !== undefined && explicit !== '') {
         return String(explicit) === 'true'
     }
@@ -145,7 +157,7 @@ export const isApiAnnouncementsEnabled = () => {
 }
 
 const flagOrAuth = (envName) => {
-    const explicit = import.meta.env[envName]
+    const explicit = readEnv()[envName]
     if (explicit !== undefined && explicit !== '') return String(explicit) === 'true'
     return isApiAuthEnabled()
 }
@@ -156,12 +168,16 @@ export const isApiActivitiesEnabled = () => flagOrAuth('VITE_USE_API_ACTIVITIES'
 export const isApiCommunicationEnabled = () => flagOrAuth('VITE_USE_API_COMMUNICATION')
 export const isApiDashboardEnabled = () => flagOrAuth('VITE_USE_API_DASHBOARD')
 
-export const getAccessToken = () => sessionStorage.getItem(TOKEN_KEY)
+export const getAccessToken = () =>
+    (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(TOKEN_KEY) : null)
 export const setAccessToken = (token) => {
+    if (typeof sessionStorage === 'undefined') return
     if (token) sessionStorage.setItem(TOKEN_KEY, token)
     else sessionStorage.removeItem(TOKEN_KEY)
 }
-export const clearAccessToken = () => sessionStorage.removeItem(TOKEN_KEY)
+export const clearAccessToken = () => {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(TOKEN_KEY)
+}
 
 /**
  * Offline demo sign-in (local-storage accounts, no API) is a development-only convenience.
@@ -169,7 +185,7 @@ export const clearAccessToken = () => sessionStorage.removeItem(TOKEN_KEY)
  * production builds. The demo password is never stored in source; see VITE_DEMO_PASSWORD.
  */
 export const isDemoLoginEnabled = () =>
-    Boolean(import.meta.env.DEV) && String(import.meta.env.VITE_ENABLE_DEMO_LOGINS || 'false') === 'true'
+    Boolean(readEnv().DEV) && String(readEnv().VITE_ENABLE_DEMO_LOGINS || 'false') === 'true'
 
 export const SESSION_EXPIRED_EVENT = 'schoolerp:session-expired'
 export const SESSION_NOTICE_KEY = 'schoolerp_session_notice'

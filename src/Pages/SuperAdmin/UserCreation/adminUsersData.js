@@ -1,12 +1,12 @@
-import { adminSidebarLinks } from '../../../Common/CommonSidebar/Components/sidebarLinks'
-import { ROLES } from '../../../constants/roles'
+import { adminSidebarLinks } from '../../../Common/CommonSidebar/Components/sidebarLinks.js'
+import { ROLES } from '../../../constants/roles.js'
 import {
     buildUserDisplayName,
     DEFAULT_USER_FORM,
     formatUserDateOfBirth,
     validateUserCreationForm,
-} from '../../../Common/RBAC/createdUsersData'
-import { isApiAuthEnabled } from '../../../services/apiClient'
+} from '../../../Common/RBAC/createdUsersData.js'
+import { isApiAuthEnabled } from '../../../services/apiClient.js'
 import {
     canUseAdminUsersApi,
     createAdminUserApi,
@@ -14,13 +14,8 @@ import {
     listAdminUsersApi,
     resetAdminUserPasswordApi,
     updateAdminUserApi,
-} from '../../../services/adminUsersApi'
+} from '../../../services/adminUsersApi.js'
 
-/**
- * ASA-03: Super Admin module checkboxes are NOT server access control.
- * Live auth grants every `admin` the full matrix `_ADMIN` permission codes.
- * There is no per-user module-grant API or table. Do not invent semantics.
- */
 export const MODULE_PERMISSIONS_PREVIEW_ONLY = true
 
 export const MODULE_PERMISSIONS_NOTICE =
@@ -94,23 +89,28 @@ const buildSeedAdminUsers = () => [
 
 const loadAdminUsers = () => {
     try {
-        const stored = sessionStorage.getItem(STORAGE_KEY)
-        if (stored) return JSON.parse(stored)
+        if (typeof sessionStorage !== 'undefined') {
+            const stored = sessionStorage.getItem(STORAGE_KEY)
+            if (stored) return JSON.parse(stored)
+        }
     } catch {
         /* ignore */
     }
     const seed = buildSeedAdminUsers()
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(seed))
+    if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(seed))
+    }
     return seed
 }
 
 const saveAdminUsers = (records) => {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(records))
+    if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(records))
+    }
 }
 
 export const getAllAdminUsers = () => loadAdminUsers()
 
-/** Map `/admin/users` admin roles into the Super Admin User Creation list shape. */
 const fromAdminUsersApi = (apiUser) => ({
     id: apiUser.staffCode || apiUser.id,
     employeeId: apiUser.staffCode || apiUser.id,
@@ -133,10 +133,8 @@ const fromAdminUsersApi = (apiUser) => ({
     userId: apiUser.id,
 })
 
-/** Refresh Administrator portal accounts from the shared admin-users API. */
 export const hydrateAdminUsersFromApi = async () => {
     if (!canUseAdminUsersApi()) return getAllAdminUsers()
-    // Include every campus login Super Admin may manage (not Administrators only).
     const rows = await listAdminUsersApi()
     const mapped = (Array.isArray(rows) ? rows : []).map(fromAdminUsersApi)
     if (mapped.length) saveAdminUsers(mapped)
@@ -254,7 +252,6 @@ const _mergeMappedIntoStore = (mapped) => {
     return mapped
 }
 
-/** Prefer the shared admin-users API so Super Admin creates the same accounts Admin RBAC uses. */
 export const createAdminUserViaApi = async (payload) => {
     if (!canUseAdminUsersApi()) return createAdminUser(payload)
     const validation = validateUserCreationForm(payload)
@@ -287,27 +284,20 @@ export const createAdminUserViaApi = async (payload) => {
     }
 }
 
-/** Load one Administrator from the API (staff code or UUID). Authoritative for view/edit. */
 export const fetchAdminUserViaApi = async (staffCodeOrId) => {
     if (!canUseAdminUsersApi()) return getAdminUserById(staffCodeOrId)
 
     await hydrateAdminUsersFromApi().catch(() => null)
-    let mirrored = getAdminUserById(staffCodeOrId)
+    const mirrored = getAdminUserById(staffCodeOrId)
     const serverId = mirrored?.userId || staffCodeOrId
     try {
         const apiUser = await getAdminUserApi(serverId)
-        // ASA-03: display full Admin role map; never rehydrate local checkbox state as grants.
         return _mergeMappedIntoStore(fromAdminUsersApi(apiUser))
     } catch {
         return mirrored || getAdminUserById(staffCodeOrId)
     }
 }
 
-/**
- * Persist status (activate / deactivate) via PATCH /admin/users/{id}.
- * Module-permission payloads are ignored (ASA-03 — no server grant model).
- * Success is returned only after the backend confirms the status write.
- */
 export const updateAdminUserViaApi = async (user, payload) => {
     if (!canUseAdminUsersApi()) {
         return updateAdminUser(user?.id, payload)
@@ -328,7 +318,6 @@ export const updateAdminUserViaApi = async (user, payload) => {
         mapped.permissions = buildFullPermissions()
         _mergeMappedIntoStore(mapped)
 
-        // API-mode Admin sessions must not use local module filters as an authz boundary.
         if (isApiAuthEnabled()) {
             clearActiveAdminSession()
         }
@@ -354,7 +343,6 @@ export const resetAdminUserPasswordViaApi = async (user) => {
     }
 }
 
-/** Local-only fallback when the admin-users API flag/session is off. */
 export const updateAdminUser = (id, payload) => {
     const records = loadAdminUsers()
     const index = records.findIndex((user) => user.id === id)
@@ -415,6 +403,7 @@ export const filterAdminUsers = (records, { search = '', status = '' } = {}) => 
 }
 
 export const setActiveAdminSession = (user) => {
+    if (typeof sessionStorage === 'undefined') return
     sessionStorage.setItem(
         ACTIVE_ADMIN_KEY,
         JSON.stringify({
@@ -427,11 +416,13 @@ export const setActiveAdminSession = (user) => {
 }
 
 export const clearActiveAdminSession = () => {
+    if (typeof sessionStorage === 'undefined') return
     sessionStorage.removeItem(ACTIVE_ADMIN_KEY)
 }
 
 export const getActiveAdminSession = () => {
     try {
+        if (typeof sessionStorage === 'undefined') return null
         const stored = sessionStorage.getItem(ACTIVE_ADMIN_KEY)
         return stored ? JSON.parse(stored) : null
     } catch {
@@ -440,8 +431,6 @@ export const getActiveAdminSession = () => {
 }
 
 export const getFilteredAdminSidebarLinks = () => {
-    // ASA-03: never treat Super Admin module checkboxes as authorization when API auth is on.
-    // Backend `admin` role already has the full permission matrix.
     if (isApiAuthEnabled() || MODULE_PERMISSIONS_PREVIEW_ONLY) {
         return adminSidebarLinks
     }
@@ -456,7 +445,6 @@ export const getFilteredAdminSidebarLinks = () => {
     })
 }
 
-/** List/detail label for the Permissions column — must not imply per-module server grants. */
 export const getAdminAccessLabel = () => 'Full Admin role (server)'
 
 export const DEFAULT_ADMIN_FORM = {

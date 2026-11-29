@@ -1,6 +1,8 @@
-import noProfile from '../../assets/images/no-profile.png'
-import { ROLES } from '../../constants/roles'
-import { updateAssignmentStudentCounts } from './academicsCatalogData'
+const noProfile = typeof window !== 'undefined'
+    ? new URL('../../assets/images/no-profile.png', import.meta.url).href
+    : '/src/assets/images/no-profile.png'
+import { ROLES } from '../../constants/roles.js'
+import { updateAssignmentStudentCounts } from './academicsCatalogData.js'
 import {
     canUseAdminUsersApi,
     createAdminUserApi,
@@ -8,7 +10,7 @@ import {
     listAdminUsersApi,
     resetAdminUserPasswordApi,
     updateAdminUserApi,
-} from '../../services/adminUsersApi'
+} from '../../services/adminUsersApi.js'
 
 const STORAGE_KEY = 'schoolerp-created-users'
 const ACTIVE_USER_KEY = 'schoolerp_active_created_user'
@@ -16,7 +18,6 @@ const ACTIVE_USER_KEY = 'schoolerp_active_created_user'
 /**
  * Offline fallback for RBAC → User Creation when the admin-users API is unavailable.
  * Live mode uses GET /admin/users/creatable-roles (server allow-list is authoritative).
- * Keep in sync with backend ``admin_users.STAFF_ROLES`` (not Super-Admin-only roles).
  */
 export const CREATABLE_ROLE_OPTIONS = [
     { role: ROLES.PRINCIPAL, label: 'Principal', idPrefix: 'PRC' },
@@ -118,7 +119,6 @@ export const formatUserDateOfBirth = (date) => {
     return `${day}-${month}-${year}`
 }
 
-/** Parse DD-MM-YYYY / ISO / Date into a Date for form date pickers. */
 export const parseUserFormDate = (value) => {
     if (!value) return null
     if (value instanceof Date && !Number.isNaN(value.getTime())) return value
@@ -135,7 +135,6 @@ export const parseUserFormDate = (value) => {
 export const getCreatedUserByStaffCode = (staffCode) =>
     getAllCreatedUsers().find((user) => user.id === staffCode || user.userId === staffCode) || null
 
-/** Map a stored / API user into the create/edit form shape. */
 export const userToForm = (user) => ({
     ...DEFAULT_USER_FORM,
     ...user,
@@ -175,10 +174,12 @@ export const validateUserCreationForm = (payload) => {
 
 const loadUsers = () => {
     try {
-        const stored = localStorage.getItem(STORAGE_KEY)
-        if (stored) {
-            const parsed = JSON.parse(stored)
-            return Array.isArray(parsed) ? parsed : []
+        if (typeof localStorage !== 'undefined') {
+            const stored = localStorage.getItem(STORAGE_KEY)
+            if (stored) {
+                const parsed = JSON.parse(stored)
+                return Array.isArray(parsed) ? parsed : []
+            }
         }
     } catch {
         /* ignore */
@@ -187,7 +188,13 @@ const loadUsers = () => {
 }
 
 const saveUsers = (records) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(records))
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(records))
+        }
+    } catch {
+        /* ignore */
+    }
 }
 
 const rolePrefix = (role) => ROLE_ID_PREFIX[role] || 'USR'
@@ -271,6 +278,7 @@ export const createUser = (payload) => {
     }
 
     const id = generateUserId(role)
+    const fallbackPass = payload.password?.trim() || `Welcome@${Math.floor(1000 + Math.random() * 9000)}`
     const user = {
         id,
         name,
@@ -304,7 +312,10 @@ export const createUser = (payload) => {
         previousSchool: payload.previousSchool?.trim() || '',
         joiningDate: formatUserDateOfBirth(payload.joiningDate),
         username: payload.username?.trim() || email.split('@')[0],
+        temporaryPassword: fallbackPass,
         password: payload.password?.trim() || '',
+        mustChangePassword: true,
+        passwordLastChangedAt: null,
         idProofFile: payload.idProofFile?.trim() || '',
         qualificationCertificateFile: payload.qualificationCertificateFile?.trim() || '',
         experienceCertificateFile: payload.experienceCertificateFile?.trim() || '',
@@ -335,7 +346,6 @@ export const updateUserStatus = (id, status) => {
     return { success: true, user: records[index] }
 }
 
-/** Offline / local-store edit of a created staff user (full profile). */
 export const updateCreatedUser = (staffCode, payload) => {
     const validation = validateUserCreationForm(payload)
     if (!validation.success) return validation
@@ -385,39 +395,45 @@ export const deleteCreatedUser = (id) => {
 }
 
 export const setActiveCreatedUserSession = (user) => {
-    sessionStorage.setItem(
-        ACTIVE_USER_KEY,
-        JSON.stringify({
-            id: user.id,
-            email: user.email,
-            name: user.name,
-            role: user.role,
-        }),
-    )
+    try {
+        if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(
+                ACTIVE_USER_KEY,
+                JSON.stringify({
+                    id: user.id,
+                    email: user.email,
+                    name: user.name,
+                    role: user.role,
+                }),
+            )
+        }
+    } catch {
+        /* ignore */
+    }
 }
 
 export const clearActiveCreatedUserSession = () => {
-    sessionStorage.removeItem(ACTIVE_USER_KEY)
+    try {
+        if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.removeItem(ACTIVE_USER_KEY)
+        }
+    } catch {
+        /* ignore */
+    }
 }
 
 export const getActiveCreatedUserSession = () => {
     try {
-        const raw = sessionStorage.getItem(ACTIVE_USER_KEY)
-        if (!raw) return null
-        return JSON.parse(raw)
+        if (typeof sessionStorage !== 'undefined') {
+            const raw = sessionStorage.getItem(ACTIVE_USER_KEY)
+            if (!raw) return null
+            return JSON.parse(raw)
+        }
     } catch {
         return null
     }
+    return null
 }
-
-/* ------------------------------------------------------------------------------------------
- * API mode (Admin > RBAC > User Creation backed by /api/v1/admin/users).
- *
- * The server owns logins, roles, status and passwords. The local store is only a read-through
- * mirror of the non-sensitive profile fields, kept so the screens that still read created users
- * synchronously (class teacher picker, PRM assignee picker, Employee Database) keep working.
- * A password is never written to it.
- * ---------------------------------------------------------------------------------------- */
 
 const API_DETAIL_FIELDS = [
     'alternativeMobileNumber', 'street', 'city', 'state', 'country', 'pincode', 'religion', 'caste',
@@ -426,10 +442,8 @@ const API_DETAIL_FIELDS = [
     'username', 'className', 'section',
 ]
 
-/** True when user creation should go through the server. */
 export const isAdminUsersApiActive = () => canUseAdminUsersApi()
 
-/** Map one /admin/users record to the local created-user shape. Never carries a password. */
 export const fromApiUser = (apiUser) => ({
     ...Object.fromEntries(API_DETAIL_FIELDS.map((key) => [key, apiUser.details?.[key] || ''])),
     id: apiUser.staffCode,
@@ -453,10 +467,6 @@ export const fromApiUser = (apiUser) => ({
     source: 'api',
 })
 
-/**
- * Replace the mirrored staff records with the server's list. Student records (created through
- * Admission enrollment) are left alone. Returns the mapped users.
- */
 export const syncCreatedUsersFromApi = async () => {
     if (!canUseAdminUsersApi()) return null
     const apiUsers = await listAdminUsersApi()
@@ -475,7 +485,6 @@ const apiErrorResult = (error) => ({
 export const createUserViaApi = async (payload) => {
     const validation = validateUserCreationForm(payload)
     if (!validation.success) return validation
-    // Role allow-list is enforced by POST /admin/users (actor creatable_roles_for).
 
     const details = Object.fromEntries(
         API_DETAIL_FIELDS.map((key) => {
@@ -500,7 +509,6 @@ export const createUserViaApi = async (payload) => {
             ...(password ? { password } : {}),
             ...details,
         })
-        // Best-effort refresh of the mirror; the create itself already succeeded.
         await syncCreatedUsersFromApi().catch(() => null)
         return {
             success: true,
@@ -526,7 +534,6 @@ export const fetchCreatedUserViaApi = async (userIdOrStaffCode) => {
     if (!canUseAdminUsersApi()) {
         return getCreatedUserByStaffCode(userIdOrStaffCode)
     }
-    // Prefer UUID when we already have the mirror row; otherwise list-sync then match staff code.
     const mirrored = getCreatedUserByStaffCode(userIdOrStaffCode)
     if (mirrored?.userId) {
         const apiUser = await getAdminUserApi(mirrored.userId)
@@ -543,7 +550,6 @@ export const fetchCreatedUserViaApi = async (userIdOrStaffCode) => {
 export const updateUserViaApi = async (user, payload) => {
     const validation = validateUserCreationForm(payload)
     if (!validation.success) return validation
-    // Role allow-list is enforced by PATCH /admin/users/{id}.
     if (!user?.userId) {
         return { success: false, message: 'User is missing a server id. Refresh the list and try again.' }
     }
@@ -584,4 +590,3 @@ export const resetUserPasswordViaApi = async (user) => {
         return apiErrorResult(error)
     }
 }
-

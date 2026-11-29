@@ -245,6 +245,9 @@ def test_phase0_through_finance_campus_journey(client):
     assert sent.status_code == 200, sent.text
     assert sent.json()["delivery"]["status"] == "NOT_CONFIGURED"
 
+    from tests.finance_test_helpers import set_finance_approval_limit
+
+    set_finance_approval_limit("accounthead", 500000)
     approved = client.post(
         "/api/v1/finance/actions/decide-approval",
         headers=finance,

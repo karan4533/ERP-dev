@@ -1,10 +1,10 @@
-import { getTransportRows, hydrateTransportRows, saveTransportRows } from '../transportCampus'
+﻿import { getTransportRows, hydrateTransportRows, saveTransportRows } from '../transportCampus.js'
 import {
     DRIVERS as BASE_DRIVERS,
     getDriverDisplayName,
     statusBadgeColor,
     DRIVER_STATUSES,
-} from '../../../Common/EmployeeManagement/driversData'
+} from '../../../Common/EmployeeManagement/driversData.js'
 
 const DRIVER_EXTRAS = {
     'VAN-1001': {

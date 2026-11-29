@@ -47,13 +47,8 @@ export const emitHrStoreChange = () => {
  * Optional offline cache only. Never used as source of truth after API hydrate.
  * Cleared on hard failure so wiping site data does not matter for business SoT.
  */
-export function cacheHrCollection(key, value) {
-    if (!canUseStorage()) return
-    try {
-        window.localStorage.setItem(key, JSON.stringify(value))
-    } catch (error) {
-        console.error(`Unable to cache ${key}`, error)
-    }
+export function cacheHrCollection() {
+    // PostgreSQL (via /api/v1/hr) is the only store. Nothing is written to the browser.
 }
 
 /** @deprecated localStorage is not SoT — kept for one-release migration cleanup only */

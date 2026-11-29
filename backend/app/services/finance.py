@@ -431,6 +431,50 @@ def _merge_client_receipts(stored, incoming) -> list:
     return merged
 
 
+APPROVAL_SERVER_ONLY_MESSAGE = (
+    "Finance approval decisions are recorded only by the decide-approval action. "
+    "A save may add new pending requests but cannot change or remove decisions."
+)
+_APPROVAL_DECISION_FIELDS = ("status", "decidedAt", "decidedBy", "decidedByRole", "remarks", "history")
+
+
+def _decision_value(field: str, value):
+    if field == "status":
+        return str(value or "Pending").strip().lower()
+    return None if value in (None, "", [], {}) else value
+
+
+def _merge_client_approvals(stored, incoming) -> list:
+    """Keep every stored approval as recorded; a client may only add new Pending requests."""
+    stored = [row for row in (stored or []) if isinstance(row, dict)] if isinstance(stored, list) else []
+    if incoming is None:
+        incoming = []
+    if not isinstance(incoming, list):
+        fail(400, "validation_error", "approvals must be a list.")
+    by_id = {str(row.get("id")): row for row in stored if row.get("id")}
+    merged = list(stored)
+    for index, row in enumerate(incoming):
+        if not isinstance(row, dict):
+            fail(400, "validation_error", f"approvals[{index}] must be an object.")
+        approval_id = str(row.get("id") or "").strip()
+        if not approval_id:
+            fail(400, "validation_error", f"approvals[{index}].id is required.")
+        existing = by_id.get(approval_id)
+        if existing is not None:
+            for field in _APPROVAL_DECISION_FIELDS:
+                if field in row and _decision_value(field, row.get(field)) != _decision_value(field, existing.get(field)):
+                    fail(403, "approval_server_only", APPROVAL_SERVER_ONLY_MESSAGE)
+            continue
+        if _decision_value("status", row.get("status")) != "pending" or any(
+            _decision_value(field, row.get(field)) is not None for field in _APPROVAL_DECISION_FIELDS if field != "status"
+        ):
+            fail(403, "approval_server_only", APPROVAL_SERVER_ONLY_MESSAGE)
+        added = {**row, "status": "Pending"}
+        by_id[approval_id] = added
+        merged.append(added)
+    return merged
+
+
 def save_state(db: Session, actor: User, payload: dict, *, server_authored: bool = False) -> dict:
     """Save the campus Finance snapshot.
 
@@ -449,6 +493,8 @@ def save_state(db: Session, actor: User, payload: dict, *, server_authored: bool
     if not server_authored:
         stored_receipts = (row.body or {}).get("receipts") if row is not None else []
         cleaned["receipts"] = _merge_client_receipts(stored_receipts, data.get("receipts"))
+        stored_approvals = (row.body or {}).get("approvals") if row is not None else []
+        cleaned["approvals"] = _merge_client_approvals(stored_approvals, data.get("approvals"))
     cleaned["meta"] = {**(cleaned.get("meta") or {}), **(data.get("meta") or {}), "seeded": True}
     _validate_finance_config(cleaned)
     cleaned = _attach_financial_year_meta(db, actor, cleaned)
@@ -507,6 +553,11 @@ def reset_state(db: Session, actor: User) -> dict:
     row = _snapshot_row(db, actor.campus_id)
     if row is not None and (row.body or {}).get("receipts"):
         fail(409, "receipts_present", "Finance data that holds issued receipts cannot be reset.")
+    if row is not None and any(
+        isinstance(a, dict) and str(a.get("status") or "Pending").strip().lower() != "pending"
+        for a in ((row.body or {}).get("approvals") or [])
+    ):
+        fail(409, "approvals_present", "Finance data that holds approval decisions cannot be reset.")
     db.execute(
         delete(FinanceRecord).where(
             FinanceRecord.campus_id == actor.campus_id,

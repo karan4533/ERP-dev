@@ -1,5 +1,5 @@
-import { apiRequest } from './apiClient'
-import { fileDownloadUrl, resolveProfileImageFileId } from './filesApi'
+import { apiRequest } from './apiClient.js'
+import { fileDownloadUrl, resolveProfileImageFileId } from './filesApi.js'
 
 const toIsoDate = (value) => {
     if (!value) return null

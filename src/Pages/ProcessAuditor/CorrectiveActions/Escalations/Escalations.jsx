@@ -193,14 +193,7 @@ const Escalations = () => {
                 </div>
             </div>
 
-            <ExportModal
-                exportModal={exportModal}
-                setExportModal={setExportModal}
-                filename='escalations'
-                title='Escalations'
-                rows={Array.isArray(records) ? records : []}
-                exportDescription={<>You are exporting {Array.isArray(records) ? records.length : 0} record(s).</>}
-            />
+            <ExportModal exportModal={exportModal} setExportModal={setExportModal} />
         </section>
     )
 }

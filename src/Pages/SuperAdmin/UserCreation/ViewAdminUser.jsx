@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Save, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, KeyRound, Save, ShieldCheck } from 'lucide-react'
 import AdminPermissionsPanel from './Components/AdminPermissionsPanel'
 import {
     ADMIN_ROLE_LABEL,
@@ -9,16 +9,18 @@ import {
     buildFullPermissions,
     fetchAdminUserViaApi,
     getAdminUserById,
+    resetAdminUserPasswordViaApi,
     ROUTE_BASE,
     statusBadgeColor,
     updateAdminUserViaApi,
 } from './adminUsersData'
 import { canUseAdminUsersApi } from '../../../services/adminUsersApi'
+import { ConfirmAction, IntegrationNotice, PageHeader, Surface } from '../../../Common/ui'
 
 const Field = ({ label, value }) => (
     <div className='flex flex-col gap-y-1'>
-        <span className='text-base font-medium text-[#808080]'>{label}</span>
-        <span className='text-sm text-[#1E1E1E] wrap-break-word'>{value || '—'}</span>
+        <span className='text-xs font-medium uppercase tracking-wide text-[var(--erp-muted)]'>{label}</span>
+        <span className='text-sm text-[var(--erp-ink)] break-words'>{value || '—'}</span>
     </div>
 )
 
@@ -29,11 +31,13 @@ const ViewAdminUser = () => {
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
     const [isEditing, setIsEditing] = useState(false)
+    const [confirmOpen, setConfirmOpen] = useState(false)
     const [form, setForm] = useState(() => ({
         status: user?.status ?? 'Active',
     }))
     const [message, setMessage] = useState('')
     const [error, setError] = useState('')
+    const [tempPassword, setTempPassword] = useState('')
 
     useEffect(() => {
         let cancelled = false
@@ -81,6 +85,7 @@ const ViewAdminUser = () => {
             setUser(result.user)
             setForm({ status: result.user.status ?? 'Active' })
             setIsEditing(false)
+            setConfirmOpen(false)
             if (result.persistedOnServer) {
                 setMessage('Administrator account status saved on the server.')
             } else {
@@ -91,18 +96,35 @@ const ViewAdminUser = () => {
         }
     }
 
+    const handleResetPassword = async () => {
+        if (!user) return
+        setSaving(true)
+        setError('')
+        setMessage('')
+        try {
+            const result = await resetAdminUserPasswordViaApi(user)
+            if (!result.success) {
+                setError(result.message)
+                return
+            }
+            setTempPassword(result.temporaryPassword || '')
+            setMessage('Temporary password generated on the server.')
+        } finally {
+            setSaving(false)
+        }
+    }
+
     if (loading) {
         return (
-            <section className='space-y-6'>
+            <section className='space-y-5'>
                 <button
                     type='button'
                     onClick={() => navigate(ROUTE_BASE)}
-                    className='inline-flex items-center gap-2 text-sm text-[#515DEF] border border-[#515DEF] rounded-md px-4 py-2 hover:bg-[#515DEF] hover:text-white transition-colors cursor-pointer'
+                    className='inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--erp-line-strong)] bg-white px-4 text-sm font-semibold text-[var(--erp-ink)] cursor-pointer'
                 >
-                    <ArrowLeft size={18} />
-                    Back to list
+                    <ArrowLeft aria-hidden='true' size={17} /> Back to list
                 </button>
-                <div className='bg-white rounded-2xl shadow-md p-8 text-center text-[#667085]'>
+                <div className='rounded-xl border border-[var(--erp-line)] bg-white p-8 text-center text-sm text-[var(--erp-muted)]'>
                     Loading administrator…
                 </div>
             </section>
@@ -111,16 +133,15 @@ const ViewAdminUser = () => {
 
     if (!user) {
         return (
-            <section className='space-y-6'>
+            <section className='space-y-5'>
                 <button
                     type='button'
                     onClick={() => navigate(ROUTE_BASE)}
-                    className='inline-flex items-center gap-2 text-sm text-[#515DEF] border border-[#515DEF] rounded-md px-4 py-2 hover:bg-[#515DEF] hover:text-white transition-colors cursor-pointer'
+                    className='inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--erp-line-strong)] bg-white px-4 text-sm font-semibold text-[var(--erp-ink)] cursor-pointer'
                 >
-                    <ArrowLeft size={18} />
-                    Back to list
+                    <ArrowLeft aria-hidden='true' size={17} /> Back to list
                 </button>
-                <div className='bg-white rounded-2xl shadow-md p-8 text-center text-[#667085]'>
+                <div className='rounded-xl border border-[var(--erp-line)] bg-white p-8 text-center text-sm text-[var(--erp-muted)]'>
                     Administrator user not found.
                 </div>
             </section>
@@ -129,39 +150,38 @@ const ViewAdminUser = () => {
 
     const apiMode = canUseAdminUsersApi()
     const previewPermissions = buildFullPermissions()
+    const statusChanged = form.status !== user.status
 
     return (
-        <section className='space-y-6'>
-            <button
-                type='button'
-                onClick={() => navigate(ROUTE_BASE)}
-                className='inline-flex items-center gap-2 text-sm text-[#515DEF] border border-[#515DEF] rounded-md px-4 py-2 hover:bg-[#515DEF] hover:text-white transition-colors cursor-pointer'
-            >
-                <ArrowLeft size={18} />
-                Back to list
-            </button>
+        <section className='space-y-5'>
+            <PageHeader
+                title={user.name}
+                description={`${user.email} · ${user.roleLabel || ADMIN_ROLE_LABEL}`}
+                context={`ID ${user.id} · ${user.department}`}
+                status={user.status}
+                actions={(
+                    <button
+                        type='button'
+                        onClick={() => navigate(ROUTE_BASE)}
+                        className='inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--erp-line-strong)] bg-white px-4 text-sm font-semibold text-[var(--erp-ink)] cursor-pointer'
+                    >
+                        <ArrowLeft aria-hidden='true' size={17} /> Back to list
+                    </button>
+                )}
+            />
 
-            <div className='bg-white rounded-2xl shadow-md p-4'>
-                <div className='flex flex-wrap items-center gap-3'>
-                    <div className='p-2 rounded-xl bg-[#515DEF]/10 text-[#515DEF]'>
-                        <ShieldCheck size={20} />
-                    </div>
-                    <div className='min-w-0 flex-1'>
-                        <h1 className='text-2xl font-semibold text-black'>{user.name}</h1>
-                        <p className='text-sm text-[#667085] mt-1'>{user.email}</p>
-                    </div>
-                    <span className='inline-flex px-3 py-1.5 rounded-lg text-sm font-semibold bg-[#515DEF33] text-[#515DEF]'>
-                        {ADMIN_ROLE_LABEL}
-                    </span>
-                    <span className={`inline-flex px-3 py-1.5 rounded-lg text-sm font-semibold ${statusBadgeColor[user.status]}`}>
-                        {user.status}
-                    </span>
-                </div>
-            </div>
+            <IntegrationNotice
+                state={apiMode ? 'live' : 'demo'}
+                title={apiMode ? 'Connected to PostgreSQL Admin Users API (ASA-02)' : 'Local session account'}
+                description={
+                    apiMode
+                        ? 'Account status changes save directly via PATCH /admin/users/{id}. Module checkboxes below are informational only.'
+                        : 'Status edits update only the current browser session when signed out.'
+                }
+            />
 
-            <div className='bg-white rounded-2xl shadow-md p-4'>
-                <h2 className='text-lg font-semibold text-black mb-6'>Account Details</h2>
-                <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6'>
+            <Surface title='Account Details'>
+                <div className='grid grid-cols-1 gap-5 p-4 sm:grid-cols-2 lg:grid-cols-3 sm:p-5'>
                     <Field label='Admin ID' value={user.id} />
                     <Field label='Employee ID' value={user.employeeId} />
                     <Field label='Department' value={user.department} />
@@ -169,23 +189,17 @@ const ViewAdminUser = () => {
                     <Field label='Mobile Number' value={user.mobileNumber} />
                     <Field label='Created By' value={user.createdBy} />
                     <Field label='Created On' value={user.createdAt} />
-                    <Field label='Role' value={ADMIN_ROLE_LABEL} />
+                    <Field label='Role' value={user.roleLabel || ADMIN_ROLE_LABEL} />
                     <Field label='Login Email' value={user.email} />
                     <Field label='Server access' value='Full Admin role (matrix permissions)' />
                 </div>
-            </div>
+            </Surface>
 
-            <div className='bg-white rounded-2xl shadow-md p-4'>
-                <div className='flex flex-wrap items-center justify-between gap-3 mb-4'>
-                    <div>
-                        <h2 className='text-lg font-semibold text-black'>Account Status</h2>
-                        {apiMode && (
-                            <p className='text-xs text-[#667085] mt-1'>
-                                Activate / deactivate is saved on the server (ASA-02).
-                            </p>
-                        )}
-                    </div>
-                    {!user.isSystem && (
+            <Surface
+                title='Account Status'
+                description={apiMode ? 'Activate or deactivate this account on the server (ASA-02).' : undefined}
+                actions={
+                    !user.isSystem && (
                         <button
                             type='button'
                             onClick={() => {
@@ -198,42 +212,71 @@ const ViewAdminUser = () => {
                                     setMessage('')
                                 }
                             }}
-                            className='text-sm font-semibold text-[#515DEF] hover:underline cursor-pointer'
+                            className='text-sm font-semibold text-[var(--erp-indigo)] hover:underline cursor-pointer'
                         >
                             {isEditing ? 'Cancel Edit' : 'Edit Status'}
                         </button>
-                    )}
-                </div>
-
+                    )
+                }
+                contentClassName='p-4 sm:p-5 space-y-4'
+            >
                 {isEditing ? (
-                    <div className='max-w-xs'>
-                        <label htmlFor='status' className='text-sm font-medium text-[#808080] block mb-2'>Status</label>
-                        <select
-                            id='status'
-                            value={form.status}
-                            onChange={(event) => setForm({ status: event.target.value })}
-                            className='text-sm border border-[#D9D9D9] rounded-md px-3 py-2.5 w-full bg-white focus:outline-none focus:border-[#515DEF]'
+                    <div className='flex flex-wrap items-end gap-4'>
+                        <div className='max-w-xs flex-1'>
+                            <label htmlFor='status' className='text-sm font-medium text-[var(--erp-slate)] block mb-2'>Status</label>
+                            <select
+                                id='status'
+                                value={form.status}
+                                onChange={(event) => setForm({ status: event.target.value })}
+                                className='text-sm border border-[var(--erp-line-strong)] rounded-lg px-3 py-2.5 w-full bg-white focus:outline-none'
+                            >
+                                {ADMIN_USER_STATUSES.map((item) => (
+                                    <option key={item} value={item}>{item}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <button
+                            type='button'
+                            onClick={() => setConfirmOpen(true)}
+                            disabled={saving || !statusChanged}
+                            className='inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[var(--erp-indigo)] px-5 text-sm font-semibold text-white cursor-pointer disabled:opacity-60'
                         >
-                            {ADMIN_USER_STATUSES.map((item) => (
-                                <option key={item} value={item}>{item}</option>
-                            ))}
-                        </select>
+                            <Save aria-hidden='true' size={16} />
+                            {saving ? 'Saving…' : 'Save Status'}
+                        </button>
                     </div>
                 ) : (
-                    <p className='text-sm text-[#1E1E1E]'>
-                        Current status:{' '}
-                        <span className={`inline-flex px-2 py-1 rounded-lg text-xs font-semibold ${statusBadgeColor[user.status]}`}>
-                            {user.status}
-                        </span>
-                    </p>
+                    <div className='flex flex-wrap items-center justify-between gap-3'>
+                        <p className='text-sm text-[var(--erp-ink)]'>
+                            Current status:{' '}
+                            <span className={`inline-flex px-2 py-1 rounded-lg text-xs font-semibold ${statusBadgeColor[user.status]}`}>
+                                {user.status}
+                            </span>
+                        </p>
+                        {apiMode && !user.isSystem && (
+                            <button
+                                type='button'
+                                onClick={handleResetPassword}
+                                disabled={saving}
+                                className='inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--erp-line-strong)] px-3 text-xs font-semibold text-[var(--erp-ink)] cursor-pointer disabled:opacity-60'
+                            >
+                                <KeyRound aria-hidden='true' size={14} /> Reset Password
+                            </button>
+                        )}
+                    </div>
                 )}
-            </div>
 
-            <div className='bg-white rounded-2xl shadow-md p-4'>
-                <h2 className='text-lg font-semibold text-black mb-2'>Module Access (preview)</h2>
+                {tempPassword && (
+                    <div role='status' className='rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900'>
+                        New temporary password (shown once): <strong className='font-mono select-all'>{tempPassword}</strong>
+                    </div>
+                )}
+            </Surface>
+
+            <Surface title='Module Access (preview)' contentClassName='p-4 sm:p-5'>
                 <div
                     role='status'
-                    className='mb-4 rounded-xl border border-[#F59E0B66] bg-[#F59E0B0D] px-4 py-3 text-sm text-[#92400E]'
+                    className='mb-4 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-900'
                 >
                     {MODULE_PERMISSIONS_NOTICE}
                 </div>
@@ -244,33 +287,34 @@ const ViewAdminUser = () => {
                     disabled
                     previewOnly
                 />
-            </div>
+            </Surface>
 
             {message && (
-                <div className='rounded-xl border border-[#4CAF5033] bg-[#4CAF500D] px-4 py-3 text-sm text-[#4CAF50]'>
+                <div role='status' className='rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800'>
                     {message}
                 </div>
             )}
 
             {error && (
-                <div className='rounded-xl border border-[#FF572233] bg-[#FF57220D] px-4 py-3 text-sm text-[#FF5722]'>
+                <div role='alert' className='rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800'>
                     {error}
                 </div>
             )}
 
-            {isEditing && (
-                <div className='flex sm:justify-end justify-center'>
-                    <button
-                        type='button'
-                        onClick={handleSave}
-                        disabled={saving}
-                        className='bg-[#515DEF] text-white text-sm text-center px-12 py-2 rounded-md border border-[#515DEF] hover:opacity-90 transition-all duration-200 cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-60'
-                    >
-                        <Save size={16} />
-                        {saving ? 'Saving…' : 'Save Status'}
-                    </button>
+            <ConfirmAction
+                open={confirmOpen}
+                onClose={() => setConfirmOpen(false)}
+                onConfirm={handleSave}
+                title='Apply status change?'
+                description='This updates account access on the server.'
+                confirmLabel='Apply change'
+                tone={form.status === 'Inactive' ? 'danger' : 'primary'}
+            >
+                <div className='space-y-2'>
+                    <p>Account status for <strong>{user.name}</strong> will change from <strong>{user.status}</strong> to <strong>{form.status}</strong>.</p>
+                    {form.status === 'Inactive' && <p>The user will be blocked at the next sign-in check.</p>}
                 </div>
-            )}
+            </ConfirmAction>
         </section>
     )
 }

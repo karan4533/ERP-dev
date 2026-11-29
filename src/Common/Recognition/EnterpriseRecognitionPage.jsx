@@ -44,6 +44,8 @@ import {
     saveAcademicSomRecord,
     getNonAcademicSomRecords,
     saveNonAcademicSomRecord,
+    hydrateRecognitionFromApi,
+    RECOGNITION_SOM_EVENT,
     calculateAcademicStarOfYear,
     calculateNonAcademicStarOfYear,
     CLASS_ASSIGNMENTS,
@@ -136,18 +138,32 @@ const EnterpriseRecognitionPage = ({ view = 'som', defaultDomain }) => {
         loadAwards()
     }, [serviceRefreshKey])
 
+    const [somRevision, setSomRevision] = useState(0)
+    useEffect(() => {
+        let live = true
+        hydrateRecognitionFromApi()
+            .then(() => { if (live) setSomRevision((value) => value + 1) })
+            .catch((error) => { if (live) toast.error(error?.message || 'Star of the Month could not be loaded.') })
+        const refresh = () => { if (live) setSomRevision((value) => value + 1) }
+        window.addEventListener(RECOGNITION_SOM_EVENT, refresh)
+        return () => {
+            live = false
+            window.removeEventListener(RECOGNITION_SOM_EVENT, refresh)
+        }
+    }, [])
+
     // Data queries for local records
-    const academicSomRecords = useMemo(() => getAcademicSomRecords(), [actionMessage])
-    const nonAcademicSomRecords = useMemo(() => getNonAcademicSomRecords(), [actionMessage])
+    const academicSomRecords = useMemo(() => (somRevision, getAcademicSomRecords()), [actionMessage, somRevision])
+    const nonAcademicSomRecords = useMemo(() => (somRevision, getNonAcademicSomRecords()), [actionMessage, somRevision])
 
     const academicSoyRankings = useMemo(
-        () => calculateAcademicStarOfYear(selectedAcademicYear),
-        [selectedAcademicYear, actionMessage]
+        () => (somRevision, calculateAcademicStarOfYear(selectedAcademicYear)),
+        [selectedAcademicYear, actionMessage, somRevision]
     )
 
     const nonAcademicSoyRankings = useMemo(
-        () => calculateNonAcademicStarOfYear(selectedAcademicYear),
-        [selectedAcademicYear, actionMessage]
+        () => (somRevision, calculateNonAcademicStarOfYear(selectedAcademicYear)),
+        [selectedAcademicYear, actionMessage, somRevision]
     )
 
     // Filtered monthly records
@@ -240,7 +256,11 @@ const EnterpriseRecognitionPage = ({ view = 'som', defaultDomain }) => {
                 nominatedBy: nominatedByLabel,
                 finalizedAt: new Date().toISOString().split('T')[0],
             }
-            saveAcademicSomRecord(newRecord)
+            const saved = await saveAcademicSomRecord(newRecord)
+            if (!saved.success) {
+                toast.error(saved.message)
+                return
+            }
             setActionMessage(`Academic Star of the Month nomination submitted for ${newRecord.studentName} (${newRecord.classSection}).`)
             toast.success(`Nomination for ${newRecord.studentName} submitted for Coordinator review!`)
         } else {
@@ -259,7 +279,11 @@ const EnterpriseRecognitionPage = ({ view = 'som', defaultDomain }) => {
                 nominatedBy: nominatedByLabel,
                 finalizedAt: new Date().toISOString().split('T')[0],
             }
-            saveNonAcademicSomRecord(newRecord)
+            const saved = await saveNonAcademicSomRecord(newRecord)
+            if (!saved.success) {
+                toast.error(saved.message)
+                return
+            }
             setActionMessage(`Non-Academic Star of the Month nomination submitted for ${newRecord.employeeName} (${newRecord.department}).`)
             toast.success(`Nomination for ${newRecord.employeeName} submitted for review!`)
         }
@@ -281,10 +305,12 @@ const EnterpriseRecognitionPage = ({ view = 'som', defaultDomain }) => {
             // Update local record status
             selectedSomForReview.status = 'Reviewed'
             selectedSomForReview.reviewRemarks = reviewRemarks
-            if (domain === 'academic') {
-                saveAcademicSomRecord(selectedSomForReview)
-            } else {
-                saveNonAcademicSomRecord(selectedSomForReview)
+            const saved = domain === 'academic'
+                ? await saveAcademicSomRecord(selectedSomForReview)
+                : await saveNonAcademicSomRecord(selectedSomForReview)
+            if (!saved.success) {
+                toast.error(saved.message)
+                return
             }
             toast.success(`✓ Star of the Month nomination reviewed & endorsed! Ready for Principal announcement.`)
             setReviewModalOpen(false)
@@ -301,10 +327,12 @@ const EnterpriseRecognitionPage = ({ view = 'som', defaultDomain }) => {
             await awardsService.announceSomWinner(record.id)
             record.status = 'Announced Winner'
             record.announcedDate = new Date().toISOString().split('T')[0]
-            if (domain === 'academic') {
-                saveAcademicSomRecord(record)
-            } else {
-                saveNonAcademicSomRecord(record)
+            const saved = domain === 'academic'
+                ? await saveAcademicSomRecord(record)
+                : await saveNonAcademicSomRecord(record)
+            if (!saved.success) {
+                toast.error(saved.message)
+                return
             }
             toast.success(`🏆 Winner announced! ${record.studentName || record.employeeName} is officially Star of the Month (${record.month}).`)
             setServiceRefreshKey((k) => k + 1)

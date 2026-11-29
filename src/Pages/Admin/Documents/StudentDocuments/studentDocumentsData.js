@@ -50,8 +50,6 @@ const writeJson = (key, value) => {
     localStorage.setItem(key, JSON.stringify(value))
 }
 
-// With a real backend session the documents (and their files) live on the server. What it returned is
-// held in memory only, never written to the browser's storage.
 let apiRecords = []
 
 const typeIdForKey = (key) => `doc-${key}`
@@ -75,14 +73,12 @@ const mapApiRecord = (row) => ({
     fromApi: true,
 })
 
-/** Load the signed-in user's view of student documents from the server. */
 export const hydrateStudentDocumentsFromApi = async () => {
     const rows = await listDocumentRecordsApi('students')
     apiRecords = rows.map(mapApiRecord)
     return apiRecords
 }
 
-/** Drop the in-memory copy (call on sign-out). */
 export const clearStudentDocumentsMemory = () => {
     apiRecords = []
 }
@@ -93,11 +89,6 @@ export const saveStudentDocumentRecords = (records) => {
     writeJson(STORAGE_KEY, records)
 }
 
-/**
- * Save through the API: upload each newly chosen file, remove a document whose file was taken off, then
- * set the submitted date. Safe to retry; an upload for a type replaces the earlier file. The status is
- * decided by the server (Completed once all four are in).
- */
 export const saveStudentDocumentsViaApi = async ({ studentId, submittedDate, documentSlots }) => {
     const existing = apiRecords.find((record) => record.id === studentId)
     const iso = dmyToIso(submittedDate)

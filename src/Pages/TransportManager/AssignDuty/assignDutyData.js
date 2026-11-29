@@ -1,11 +1,10 @@
-import { liveArray } from '../../../Common/RBAC/liveArray'
-import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus'
-import { getDriverOptions } from '../DriverManagement/driverManagementData'
-import { getRoutes } from '../RouteManagement/routeManagementData'
+import { liveArray } from '../../../Common/RBAC/liveArray.js'
+import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus.js'
+import { getDriverOptions } from '../DriverManagement/driverManagementData.js'
+import { getRoutes } from '../RouteManagement/routeManagementData.js'
 
 export const SHIFTS = ['Morning', 'Afternoon', 'Evening']
 
-/** @deprecated Use getAssignDutyDriverOptions / getAssignDutyRouteOptions */
 export const DRIVER_OPTIONS = []
 export const ROUTE_OPTIONS = []
 
@@ -173,5 +172,4 @@ export async function deleteDuty(id) {
     return saveDuties(next)
 }
 
-/** Prefer getDuties() after hydrate — empty in API mode via getTransportRows. */
 export const DUTIES = liveArray(getDuties)

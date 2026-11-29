@@ -1,4 +1,4 @@
-import { apiRequest } from './apiClient'
+import { apiRequest } from './apiClient.js'
 
 /** Parents of students visible to the signed-in staff (grade-band filtered for coordinators). */
 export async function listStaffParentsApi() {

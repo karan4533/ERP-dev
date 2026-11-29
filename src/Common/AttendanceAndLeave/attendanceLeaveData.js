@@ -11,6 +11,8 @@
 
 import { ROLES } from '../../constants/roles.js'
 import { recordAuditLog, dispatchNotification } from '../AuditAndNotifications/centralAuditEngine.js'
+import { apiRequest } from '../../services/apiClient.js'
+import { canUseLeaveApi, createLeaveApi, decideLeaveApi, listLeaveApi } from '../../services/leaveApi.js'
 
 export const ATTENDANCE_STORAGE_KEY = 'schoolerp-attendance-ledger-v1'
 export const LEAVE_REQUESTS_STORAGE_KEY = 'schoolerp-leave-requests'
@@ -1689,7 +1691,214 @@ let _memoryLeaveRequests = null
 let _memoryHrPolicies = null
 let _memoryDepartmentShifts = null
 
+// ==========================================
+// 7a. SERVER SOURCE OF TRUTH (backend session)
+// ==========================================
+// With a real backend session, leave requests and staff attendance come from the API and are held
+// in memory only, so a reload or another person signing in never sees stale browser copies.
+// Policies, ledger, carry-forward, regularization and shift timings have no server endpoint yet and
+// stay in the browser.
+
+export const ATTENDANCE_LEAVE_UPDATED_EVENT = 'schoolerp-leave-requests-updated'
+
+let _apiLeaveRequests = []
+let _apiAttendance = []
+let _apiSelf = { employeeId: '', name: '' }
+
+export const isAttendanceLeaveApiMode = () => canUseLeaveApi()
+
+/** Compare role codes from the server ('superadmin') and route-style keys ('super-admin') alike. */
+export const roleKeyOf = (role) => String(role || '').trim().toLowerCase().replace(/[-_\s]/g, '')
+
+const API_ROLE_LABELS = {
+    superadmin: 'Super Admin',
+    admin: 'Admin',
+    director: 'Director',
+    managing_director: 'Managing Director',
+    principal: 'Principal',
+    coordinator: 'Coordinator',
+    teacher: 'Teacher',
+    hr: 'HR',
+    prm: 'Front Office',
+    pro: 'PRO',
+    gatekeeper: 'Gate Keeper',
+    gatekeepermanager: 'Gate Keeper Manager',
+    transportmanager: 'Transport Manager',
+    driver: 'Driver',
+    jointdirector: 'Joint Director',
+}
+
+export const apiRoleLabel = (role) => {
+    const key = String(role || '').trim()
+    if (!key) return ''
+    return API_ROLE_LABELS[key] || key.replace(/^\w/, (c) => c.toUpperCase())
+}
+
+const isoToDmy = (value) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''))
+    return match ? `${match[3]}-${match[2]}-${match[1]}` : String(value || '')
+}
+
+const nameFromEmail = (email) => {
+    const text = String(email || '').trim()
+    return text.includes('@') ? text.split('@')[0] : text || 'Staff'
+}
+
+const mapApiLeave = (item, isMine) => {
+    const isPermission = item.leaveType === 'Permission'
+    const name = isMine && _apiSelf.name ? _apiSelf.name : nameFromEmail(item.requestedBy)
+    const roleLabel = apiRoleLabel(item.submitterRole) || 'Staff'
+    const chain = Array.isArray(item.chain) ? item.chain : []
+    const history = [{ action: 'Submitted', actor: name, timestamp: isoToDmy(item.appliedDate), remarks: '' }]
+    if (item.status && item.status !== 'Pending') {
+        history.push({
+            action: item.status,
+            actor: apiRoleLabel(chain[item.currentLevel ?? chain.length - 1]) || 'Approver',
+            timestamp: '',
+            remarks: item.approverRemarks || '',
+        })
+    }
+    return {
+        id: item.id,
+        leaveRequestId: item.leaveRequestId,
+        employeeId: isMine && _apiSelf.employeeId ? _apiSelf.employeeId : String(item.requestedBy || ''),
+        employeeName: name,
+        requestedBy: name,
+        requestedByEmail: item.requestedBy || '',
+        submitterRole: item.submitterRole,
+        department: roleLabel,
+        designation: roleLabel,
+        leaveCategory: item.leaveType,
+        leaveType: item.leaveType,
+        leaveTypeCode: isPermission ? 'PERM' : '',
+        fromDate: item.fromDate,
+        toDate: item.toDate,
+        totalDays: isPermission ? 0 : Number(item.totalDays || 0),
+        permissionHours: isPermission ? item.hours : null,
+        isHalfDay: false,
+        reason: item.reason || '',
+        appliedDate: isoToDmy(item.appliedDate),
+        appliedOn: isoToDmy(item.appliedDate),
+        requestedTo: apiRoleLabel(item.requestedTo),
+        approverRole: item.approverRole || null,
+        chain,
+        currentLevel: item.currentLevel ?? 0,
+        status: item.status || 'Pending',
+        approverRemarks: item.approverRemarks || '',
+        approvalHistory: history,
+        isMine,
+        fromApi: true,
+    }
+}
+
+const mapApiAttendance = (body, isMine) => ({
+    ...body,
+    id: String(body.id || ''),
+    employeeId: isMine && _apiSelf.employeeId ? _apiSelf.employeeId : String(body.employeeId || ''),
+    employeeName: body.employeeName || body.name || (isMine ? _apiSelf.name : '') || '',
+    department: body.department || '',
+    category: body.category || '',
+    date: isoToDmy(body.date),
+    checkInTime: body.checkInTime || body.punchIn || body.checkIn || '—',
+    checkOutTime: body.checkOutTime || body.punchOut || body.checkOut || '—',
+    lateDurationMinutes: Number(body.lateDurationMinutes || 0),
+    earlyDepartureMinutes: Number(body.earlyDepartureMinutes || 0),
+    status: body.status || 'Present',
+    remarks: body.remarks || '',
+    source: 'api',
+    overrideHistory: Array.isArray(body.overrideHistory) ? body.overrideHistory : [],
+    isMine,
+})
+
+const notifyAttendanceLeaveUpdated = () => {
+    try {
+        window.dispatchEvent(new CustomEvent(ATTENDANCE_LEAVE_UPDATED_EVENT))
+    } catch {
+        /* ignore */
+    }
+}
+
+/**
+ * Reload leave requests (mine, received, campus-wide where allowed) and attendance (own, campus-wide
+ * where allowed) from the server. `self` maps the signed-in user's rows onto the workspace profile id.
+ */
+export const hydrateAttendanceLeaveFromApi = async (self) => {
+    if (!isAttendanceLeaveApiMode()) return false
+    if (self) _apiSelf = { employeeId: self.employeeId || '', name: self.name || '' }
+    const [mine, received, all, myAttendance, campusAttendance] = await Promise.allSettled([
+        listLeaveApi('mine'),
+        listLeaveApi('received'),
+        listLeaveApi('all'),
+        apiRequest('/hr/attendance/mine'),
+        apiRequest('/hr/attendance'),
+    ])
+    if (mine.status === 'rejected') throw mine.reason
+    const rows = (result) => (result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : [])
+
+    const leave = new Map()
+    rows(mine).forEach((item) => leave.set(item.id, mapApiLeave(item, true)))
+    ;[...rows(received), ...rows(all)].forEach((item) => {
+        if (!leave.has(item.id)) leave.set(item.id, mapApiLeave(item, false))
+    })
+    _apiLeaveRequests = [...leave.values()]
+
+    const attendance = new Map()
+    rows(myAttendance).forEach((body) => attendance.set(String(body.id), mapApiAttendance(body, true)))
+    rows(campusAttendance).forEach((body) => {
+        if (!attendance.has(String(body.id))) attendance.set(String(body.id), mapApiAttendance(body, false))
+    })
+    _apiAttendance = [...attendance.values()]
+
+    notifyAttendanceLeaveUpdated()
+    return true
+}
+
+const API_LEAVE_TYPE_BY_CODE = {
+    CL: 'Casual Leave',
+    SL: 'Sick Leave',
+    ML: 'Medical Leave',
+    PERM: 'Permission',
+}
+
+/** File the signed-in user's own leave or permission on the server. */
+export const submitLeaveRequestViaApi = async (data) => {
+    const isPermission =
+        data.leaveTypeCode === 'PERM' || String(data.leaveCategory || '').toLowerCase().includes('permission')
+    const leaveType = isPermission ? 'Permission' : API_LEAVE_TYPE_BY_CODE[data.leaveTypeCode]
+    if (!leaveType) {
+        throw new Error(
+            `${data.leaveType || 'This leave type'} cannot be filed on the server yet. Use Casual, Sick or Medical Leave, or Permission.`,
+        )
+    }
+    if (data.isHalfDay) {
+        throw new Error('Half-day leave cannot be filed on the server yet. Apply for a full day or use Permission (up to 2 hours).')
+    }
+    const fromDate = data.startDate || data.fromDate
+    const toDate = isPermission ? fromDate : data.endDate || data.toDate
+    const created = await createLeaveApi({
+        leaveType,
+        fromDate,
+        toDate,
+        hours: isPermission ? Number(data.permissionHours) : null,
+        reason: String(data.reason || '').trim(),
+    })
+    await hydrateAttendanceLeaveFromApi()
+    return _apiLeaveRequests.find((r) => r.id === created?.id) || mapApiLeave(created, true)
+}
+
+/** Approve or reject at the signed-in user's level; the server decides who may act. */
+export const decideLeaveRequestViaApi = async (requestId, decision, remarks = '') => {
+    if (decision === 'Rejected' && !String(remarks || '').trim()) {
+        throw new Error('Rejection rationale is mandatory when rejecting a leave application.')
+    }
+    await decideLeaveApi(requestId, decision === 'Approved' ? 'approve' : 'deny', String(remarks || '').trim())
+    await hydrateAttendanceLeaveFromApi()
+    const request = _apiLeaveRequests.find((r) => r.id === requestId) || { id: requestId, status: decision }
+    return { success: true, request }
+}
+
 export const getAttendanceRecords = () => {
+    if (isAttendanceLeaveApiMode()) return _apiAttendance
     const ensureRecordMetadata = (list) =>
         list.map((r) => ({
             ...r,
@@ -1729,6 +1938,7 @@ export const saveAttendanceRecords = (records) => {
 }
 
 export const getLeaveRequests = () => {
+    if (isAttendanceLeaveApiMode()) return _apiLeaveRequests
     try {
         if (typeof localStorage !== 'undefined') {
             const raw = localStorage.getItem(LEAVE_REQUESTS_STORAGE_KEY)
@@ -2076,6 +2286,8 @@ export const FULL_ACCESS_MANAGEMENT_ROLES = [
 ]
 
 export const getAuthorizedAttendanceRecords = (userRole, departmentOrEmail, employeeId) => {
+    // The server already scopes attendance to what the signed-in user may see.
+    if (isAttendanceLeaveApiMode()) return _apiAttendance
     const allRecords = getAttendanceRecords()
     const normalizedRole = (userRole || '').trim().toLowerCase()
     const normalizedArg2 = (departmentOrEmail || '').trim().toLowerCase()
@@ -2120,6 +2332,7 @@ export const getAuthorizedAttendanceRecords = (userRole, departmentOrEmail, empl
  * Returns authorized subordinate leave requests for review/approval.
  */
 export const getAuthorizedReceivedLeaveRequests = (userRole, userEmail) => {
+    if (isAttendanceLeaveApiMode()) return _apiLeaveRequests.filter((r) => !r.isMine)
     const allRequests = getLeaveRequests()
     const normalizedRole = (userRole || '').trim().toLowerCase()
 
@@ -2170,6 +2383,7 @@ export const getAuthorizedReceivedLeaveRequests = (userRole, userEmail) => {
  * Returns employee's own submitted leave requests.
  */
 export const getMyLeaveRequests = (userRoleOrId, userEmail) => {
+    if (isAttendanceLeaveApiMode()) return _apiLeaveRequests.filter((r) => r.isMine)
     const allRequests = getLeaveRequests()
     const input = (userRoleOrId || '').trim()
 
@@ -2280,6 +2494,14 @@ export const submitLeaveRequest = (data) => {
 }
 
 export const cancelLeaveRequest = (requestId, remarks) => {
+    if (isAttendanceLeaveApiMode()) {
+        return {
+            success: false,
+            message: 'A filed leave request cannot be cancelled on the server. Ask the approver to reject it instead.',
+            request: _apiLeaveRequests.find((r) => r.id === requestId) || null,
+            ledger: _apiAttendance,
+        }
+    }
     const res = updateLeaveRequestDecision(requestId, 'Cancelled', 'Employee', remarks)
     const requests = getLeaveRequests()
     const target = requests.find((r) => r.id === requestId)
@@ -3207,17 +3429,15 @@ export const updateHrPolicyCategory = (staffCategory, updatedCategoryData, perfo
 /**
  * Check if the active role can administer HR policies.
  */
-export const canUserManagePolicies = (role) => {
-    const r = (role || '').trim().toLowerCase()
-    return ['hr', 'super-admin', 'admin'].includes(r)
-}
+export const canUserManagePolicies = (role) => ['hr', 'superadmin', 'admin'].includes(roleKeyOf(role))
 
 /**
  * Returns dynamic KPI metrics matching Section 2 specification.
  */
 export const getRoleAwareKPIs = (userRole, employeeId, userEmail) => {
     const normalizedRole = (userRole || '').trim().toLowerCase()
-    const isLeadership = FULL_ACCESS_MANAGEMENT_ROLES.includes(normalizedRole)
+    const roleKey = roleKeyOf(userRole)
+    const isLeadership = FULL_ACCESS_MANAGEMENT_ROLES.some((r) => roleKeyOf(r) === roleKey)
 
     const isDeptHead = [
         'coordinator',
@@ -3230,12 +3450,14 @@ export const getRoleAwareKPIs = (userRole, employeeId, userEmail) => {
         'maintenance-manager',
         'maintenancemanager',
         'canteen-manager'
-    ].includes(normalizedRole)
+    ].some((r) => roleKeyOf(r) === roleKey)
 
     if (isLeadership || isDeptHead) {
         const authorizedAttendance = getAuthorizedAttendanceRecords(userRole, userEmail, employeeId)
         const authorizedRequests = getAuthorizedReceivedLeaveRequests(userRole, userEmail)
-        const staffCount = isLeadership ? ENTERPRISE_EMPLOYEES.length : authorizedAttendance.length
+        const staffCount = isAttendanceLeaveApiMode()
+            ? new Set(authorizedAttendance.map((r) => r.employeeId)).size
+            : isLeadership ? ENTERPRISE_EMPLOYEES.length : authorizedAttendance.length
 
         const presentToday = authorizedAttendance.filter((r) => r.status === 'Present' || r.status === 'Late Arrival').length
         const onLeaveToday = authorizedAttendance.filter((r) => r.status === 'On Leave').length

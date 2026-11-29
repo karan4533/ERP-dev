@@ -82,6 +82,28 @@ const readStorage = (storage) => {
     }
 }
 
+let leaveStoreVersion = 0
+const leaveSubscribers = new Set()
+const notifyLeaveSubscribers = () => {
+    leaveStoreVersion += 1
+    leaveSubscribers.forEach((listener) => {
+        try {
+            listener()
+        } catch {
+            /* ignore */
+        }
+    })
+}
+
+export const getLeaveStoreVersion = () => leaveStoreVersion
+
+export const subscribeLeaveRequests = (listener) => {
+    leaveSubscribers.add(listener)
+    return () => {
+        leaveSubscribers.delete(listener)
+    }
+}
+
 // With a real backend session the server is the source of truth, so what it returned is held in
 // memory only: nothing is written to localStorage or sessionStorage, and a reload or another
 // person signing in on the same browser never sees the previous person's leave requests.
@@ -91,8 +113,11 @@ const usesApiMemory = () => canUseLeaveApi()
 /** Drop the in-memory copy (call on sign-out). */
 export const clearLeaveRequestMemory = () => {
     apiMemoryRequests = []
+    notifyLeaveSubscribers()
     try {
-        window.dispatchEvent(new CustomEvent(LEAVE_REQUESTS_UPDATED_EVENT))
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(LEAVE_REQUESTS_UPDATED_EVENT))
+        }
     } catch {
         /* ignore */
     }
@@ -113,8 +138,11 @@ const loadRawFromStorage = () => {
 const saveRawToStorage = (requests) => {
     if (usesApiMemory()) {
         apiMemoryRequests = Array.isArray(requests) ? requests : []
+        notifyLeaveSubscribers()
         try {
-            window.dispatchEvent(new CustomEvent(LEAVE_REQUESTS_UPDATED_EVENT))
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent(LEAVE_REQUESTS_UPDATED_EVENT))
+            }
         } catch {
             /* ignore */
         }
@@ -122,9 +150,12 @@ const saveRawToStorage = (requests) => {
     }
     try {
         const payload = JSON.stringify(requests)
-        localStorage.setItem(STORAGE_KEY, payload)
-        sessionStorage.setItem(STORAGE_KEY, payload)
-        window.dispatchEvent(new CustomEvent(LEAVE_REQUESTS_UPDATED_EVENT))
+        if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, payload)
+        if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(STORAGE_KEY, payload)
+        notifyLeaveSubscribers()
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(LEAVE_REQUESTS_UPDATED_EVENT))
+        }
     } catch {
         /* ignore */
     }
@@ -154,11 +185,6 @@ const loadFromStorage = () => loadRawFromStorage().map(normalizeLeaveRequest)
 const saveToStorage = (requests) => {
     saveRawToStorage(requests.map(normalizeLeaveRequest))
 }
-
-// ---------------------------------------------------------------------------
-// API source of truth (Y-4). When a real backend session exists the store below
-// is only a cache of what the server returned; writes go to the API first.
-// ---------------------------------------------------------------------------
 
 const API_ROLE_LABELS = {
     superadmin: 'Super Admin',
@@ -203,8 +229,6 @@ const mapApiLeave = (item) => {
     const submitterRole = resolveRoleKey(item.submitterRole)
     const chain = Array.isArray(item.chain) ? item.chain : []
     const email = String(item.requestedBy || '').trim()
-    // Prefer the live requester identity from the API — never substitute DEFAULT_SUBMITTER_PROFILES
-    // demo names ("Demo Teacher", etc.) which made the Super Admin inbox look unwired.
     const displayName = email.includes('@')
         ? (email.split('@')[0] || email)
         : (email || 'Staff')
@@ -237,7 +261,6 @@ const mapApiLeave = (item) => {
     }
 }
 
-/** Earlier builds mirrored server data into the browser; remove those stale copies once the API has answered. */
 const purgeBrowserLeaveCopies = () => {
     try {
         localStorage?.removeItem(STORAGE_KEY)
@@ -247,12 +270,9 @@ const purgeBrowserLeaveCopies = () => {
     }
 }
 
-/** Replace the cache with the signed-in user's server data (kept in memory). Returns true when the API was used. */
 export const hydrateLeaveRequestsFromApi = async () => {
     if (!canUseLeaveApi()) return false
     try {
-        // Super Admin / Admin / HR can list campus-wide leave via box=all (403 for other roles).
-        // Isolate each call so one failing box does not wipe the inbox.
         const settled = await Promise.allSettled([
             listLeaveApi('mine'),
             listLeaveApi('received'),
@@ -279,7 +299,6 @@ export const hydrateLeaveRequestsFromApi = async () => {
     }
 }
 
-/** Create through the API. `payload.fromDate/toDate` are Date objects; `payload.hours` for Permission. */
 export const createLeaveRequestViaApi = async ({ leaveType, fromDate, toDate, hours, reason }) => {
     await createLeaveApi({
         leaveType,
@@ -311,7 +330,6 @@ export const decideLeaveRequestViaApi = async (id, status, remarks) => {
     return resolved
 }
 
-/** Approver can act now: pending and the request is waiting on this role. */
 export const isAwaitingApprover = (request, approverRole) =>
     Boolean(request) &&
     request.status === 'Pending' &&
@@ -319,7 +337,6 @@ export const isAwaitingApprover = (request, approverRole) =>
 
 const roleReachedRequest = (request, role) => {
     const want = resolveRoleKey(role)
-    // HR / Admin can review any staff leave that has entered the shared leave store.
     if (want === ROLES.HR || want === ROLES.ADMIN || want === ROLES.SUPER_ADMIN) {
         return Boolean(request)
     }
@@ -413,7 +430,7 @@ const mapLegacyManagerRequest = (request) => ({
 
 export const migrateLegacyLeaveRequestsIfNeeded = () => {
     try {
-        if (usesApiMemory()) return // the server owns leave requests; old browser copies are not imported
+        if (usesApiMemory()) return
         if (typeof localStorage === 'undefined' && typeof sessionStorage === 'undefined') return
         if (localStorage?.getItem(MIGRATION_FLAG) === '1') return
 
@@ -485,7 +502,7 @@ export const getMyLeaveRequestsForRole = (submitterRole) => {
 
 export const ensureTeacherStudentLeaveSeed = () => {
     const current = loadFromStorage()
-    if (canUseLeaveApi()) return current // never inject demo rows over server data
+    if (canUseLeaveApi()) return current
     if (current.some((request) => resolveRoleKey(request.approverRole) === ROLES.TEACHER)) return current
     const seed = {
         id: 'LV-STU-001',
@@ -590,7 +607,6 @@ export const updateLeaveRequestStatus = (id, status, approverRemarks = '', appro
     const nextStatus = String(status || '').trim()
     const remarks = approverRemarks || current.approverRemarks
 
-    // Offline chain: Driver → Transport Manager → HR (mirrors backend leave.chain_for).
     if (
         nextStatus === 'Approved'
         && actor === ROLES.TRANSPORT_MANAGER

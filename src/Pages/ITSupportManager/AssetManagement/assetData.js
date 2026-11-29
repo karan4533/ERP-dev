@@ -273,5 +273,5 @@ export const transferAsset = (asset, payload) => {
         status: 'Completed',
     }
     saveCampusJson(TRANSFER_KEY, [entry, ...history])
-    return updateAsset(asset.assetId, { department: payload.toDepartment, custodian: payload.toCustodian, status: 'Assigned' })
+    return updateAsset(asset.assetId, { department: payload.toDepartment, custodian: payload.custodian, status: 'Assigned' })
 }

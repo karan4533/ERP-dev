@@ -1,4 +1,4 @@
-import { apiRequest } from './apiClient'
+import { apiRequest } from './apiClient.js'
 
 /** @returns {Promise<Array<object>>} */
 export async function listStudentsApi(params = {}) {

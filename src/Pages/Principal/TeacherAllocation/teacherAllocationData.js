@@ -21,7 +21,9 @@ export const TEACHER_ALLOCATIONS_UPDATED_EVENT = 'schoolerp-teacher-allocations-
 
 const emitUpdated = () => {
     try {
-        window.dispatchEvent(new CustomEvent(TEACHER_ALLOCATIONS_UPDATED_EVENT))
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(TEACHER_ALLOCATIONS_UPDATED_EVENT))
+        }
     } catch {
         /* ignore */
     }
@@ -56,7 +58,6 @@ const normalizeGradeLabel = (value) => {
     return text
 }
 
-/** Live class list from Admin Class Details / academics catalog (fallback seed grades offline only). */
 export const getGrades = () => {
     const fromCatalog = getCatalogClasses().map(normalizeGradeLabel).filter(Boolean)
     if (fromCatalog.length) return [...new Set(fromCatalog)]
@@ -75,12 +76,10 @@ export const getSectionsForClass = (className) => {
     return apiCatalogMode() ? [] : [...FALLBACK_SECTIONS]
 }
 
-/** Prefetch Class Details so allocation dropdowns match Admin. */
 export const hydrateClassCatalogForAllocation = () => ensureClassCatalogHydrated()
 
 let masterSubjects = []
 
-/** Subject names from the campus subject master (GET /masters/subjects). */
 export const hydrateMasterSubjects = async () => {
     if (!isApiAuthEnabled() || !getAccessToken()) return false
     try {
@@ -94,7 +93,6 @@ export const hydrateMasterSubjects = async () => {
     }
 }
 
-// Server subject master + Class Details catalog + the standard school subjects, one entry per name.
 export const getSubjects = () => {
     const byKey = new Map()
     ;[...masterSubjects, ...getCatalogSubjects(), ...FALLBACK_SUBJECTS].forEach((item) => {
@@ -104,12 +102,10 @@ export const getSubjects = () => {
     return [...byKey.values()].sort((a, b) => a.localeCompare(b))
 }
 
-/** Live getters for dropdowns — prefer Admin Class Details catalog over seed fallbacks. */
 export const GRADES = liveArray(getGrades)
 export const SECTIONS = liveArray(getSections)
 export const SUBJECTS = liveArray(getSubjects)
 
-/** Departments for filters — rebuilt from live teacher roster when hydrated. */
 export let DEPARTMENTS = [
     'Academic',
     'Mathematics',
@@ -126,67 +122,8 @@ export const allocationStatusColor = {
     'Not Allocated': 'bg-[#66708533] text-[#667085]',
 }
 
-/** Demo roster only when HR directory is unavailable / empty. */
-const DEMO_TEACHERS = [
-    {
-        employeeId: 'TEA-1001',
-        name: 'Mr. Ravi Kumar',
-        department: 'Mathematics',
-        designation: 'Senior Teacher',
-        qualification: 'M.Sc Mathematics',
-        joiningDate: '15-06-2020',
-        profilePhoto: '',
-    },
-    {
-        employeeId: 'TEA-1002',
-        name: 'Ms. Anitha Verma',
-        department: 'English',
-        designation: 'Teacher',
-        qualification: 'M.A English',
-        joiningDate: '01-07-2021',
-        profilePhoto: '',
-    },
-    {
-        employeeId: 'TEA-1003',
-        name: 'Rajesh Kumar',
-        department: 'Science',
-        designation: 'Teacher',
-        qualification: 'M.Sc Physics',
-        joiningDate: '10-08-2019',
-        profilePhoto: '',
-    },
-    {
-        employeeId: 'TEA-1004',
-        name: 'Priya Nair',
-        department: 'Computer Science',
-        designation: 'Teacher',
-        qualification: 'B.Tech IT',
-        joiningDate: '05-06-2024',
-        profilePhoto: '',
-    },
-    {
-        employeeId: 'TEA-1005',
-        name: 'Karthik Selvan',
-        department: 'Social Science',
-        designation: 'Teacher',
-        qualification: 'M.A History',
-        joiningDate: '12-07-2025',
-        profilePhoto: '',
-    },
-    {
-        employeeId: 'TEA-1006',
-        name: 'Meera Iyer',
-        department: 'Tamil',
-        designation: 'Teacher',
-        qualification: 'M.A Tamil',
-        joiningDate: '20-08-2025',
-        profilePhoto: '',
-    },
-]
-
 let teacherRoster = null
 let teacherRosterHydrating = null
-// 'idle' | 'loading' | 'ready' | 'empty' | 'error' — server mode only; offline uses the demo roster.
 let teacherRosterStatus = 'idle'
 
 export const getTeacherRosterStatus = () => teacherRosterStatus
@@ -199,7 +136,6 @@ const dashToEmpty = (value) => {
 const isInactiveEmployment = (status) =>
     /^(inactive|relieved|terminated|resigned|exited|left)$/i.test(String(status || '').trim())
 
-/** HR / RBAC rows that Principal can allocate (teachers + academic teaching staff). */
 export const isAllocatableTeacherRecord = (row, detail = null) => {
     if (!row) return false
     if (isInactiveEmployment(row.status)) return false
@@ -209,9 +145,9 @@ export const isAllocatableTeacherRecord = (row, detail = null) => {
     const role = dashToEmpty(row.role)
     const blob = `${role} ${designation} ${department} ${category}`.toLowerCase()
     if (/\b(principal|director|jointdirector\w*|administrator|admin|accountant|accounts|hr\b|gate|security|driver|peon|clerk|nurse)\b/.test(blob)) {
-        if (!/\bteacher\b|\btgt\b|\bpgt\b|\bprt\b|\bleturer\b|\blecturer\b/.test(blob)) return false
+        if (!/\bteacher\b|\btgt\b|\bpgt\b|\bprt\b|\bleturer\b/.test(blob)) return false
     }
-    if (/\bteacher\b|\btgt\b|\bpgt\b|\bprt\b|\bleturer\b|\blecturer\b|\binstructor\b/.test(blob)) return true
+    if (/\bteacher\b|\btgt\b|\bpgt\b|\bprt\b|\bleturer\b|\binstructor\b/.test(blob)) return true
     if (/\bacademic/.test(blob)) return true
     if (String(role).toLowerCase() === 'teacher') return true
     return false
@@ -246,14 +182,11 @@ const rebuildDepartments = (teachers) => {
 
 export const getDepartments = () => [...DEPARTMENTS]
 
-// With API/catalog mode on (or after an empty HR hydrate), never show the demo TEA-* roster:
-// allocating one of those people saves an allocation that matches no real employee.
 export const getTeachers = () => {
     if (Array.isArray(teacherRoster) && teacherRoster.length) return [...teacherRoster]
     return []
 }
 
-/** @deprecated Prefer getTeachers() — live proxy; empty when API/catalog mode is on. */
 export const TEACHERS = liveArray(getTeachers)
 
 export const setTeacherRoster = (teachers) => {
@@ -267,10 +200,6 @@ export const clearTeacherRosterMemory = () => {
     emitUpdated()
 }
 
-/**
- * Load teachers from HR Employee Directory (same source as Principal Employee Database).
- * In API/catalog mode an empty directory yields [] (never DEMO_TEACHERS).
- */
 export const hydrateTeachersFromDirectory = async ({ force = false } = {}) => {
     if (!force && Array.isArray(teacherRoster) && teacherRoster.length) return true
     if (teacherRosterHydrating) return teacherRosterHydrating
@@ -299,7 +228,6 @@ export const hydrateTeachersFromDirectory = async ({ force = false } = {}) => {
                 setTeacherRoster(teachers)
                 return true
             }
-            // Empty directory: keep [] so getters never fall through to DEMO_TEACHERS.
             teacherRoster = []
             teacherRosterStatus = 'empty'
             emitUpdated()
@@ -325,23 +253,7 @@ const emptyAllocation = () => ({
     mappings: [],
 })
 
-/** Intentional offline demo only — never used when the academics API is expected. */
-const DEMO_ALLOCATIONS = [
-    {
-        employeeId: 'TEA-1001',
-        status: 'Active',
-        classTeacher: { academicYear: '2026–2027', className: 'Grade 10', section: 'A' },
-        teachingClasses: ['Grade 9', 'Grade 10'],
-        subjects: ['Mathematics'],
-        mappings: [
-            { id: 'MAP-001', className: 'Grade 9', section: 'A', subject: 'Mathematics' },
-            { id: 'MAP-002', className: 'Grade 10', section: 'A', subject: 'Mathematics' },
-        ],
-    },
-]
-
 let apiMemoryAllocations = null
-// idle | loading | ready | error — server mode only. ready+[] means a valid empty collection.
 let allocationHydrateStatus = 'idle'
 let allocationHydrateError = ''
 let allocationSaveInFlight = false
@@ -351,8 +263,8 @@ const usesApiMemory = () => canUseAcademicsApi()
 
 const purgeBrowserCopies = () => {
     try {
-        localStorage.removeItem(STORAGE_KEY)
-        sessionStorage.removeItem(STORAGE_KEY)
+        localStorage?.removeItem(STORAGE_KEY)
+        sessionStorage?.removeItem(STORAGE_KEY)
     } catch {
         /* ignore */
     }
@@ -410,20 +322,20 @@ export const hydrateTeacherAllocationsFromApi = async ({ force = false } = {}) =
 
 export const getAllocations = () => {
     if (usesApiMemory() || apiCatalogMode()) {
-        // CA-03: never surface demo rows as live allocations when API mode is on.
         if (!Array.isArray(apiMemoryAllocations)) return []
         return [...apiMemoryAllocations]
     }
     try {
-        const stored = localStorage.getItem(STORAGE_KEY)
-        if (stored) return JSON.parse(stored)
+        if (typeof localStorage !== 'undefined') {
+            const stored = localStorage.getItem(STORAGE_KEY)
+            if (stored) return JSON.parse(stored)
+        }
     } catch {
         /* ignore */
     }
     return []
 }
 
-/** True when offline demo allocations would previously apply — always false (demos removed). */
 export const isUsingDemoAllocations = () => false
 
 export const saveAllocations = async (records) => {
@@ -464,7 +376,9 @@ export const saveAllocations = async (records) => {
             }
         }
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+    }
     emitUpdated()
     return { success: true, records: list }
 }
@@ -498,7 +412,6 @@ export const getTeacherAllocationRow = (teacher) => {
 export const getTeacherAllocationRows = () =>
     getTeachers().map((teacher) => getTeacherAllocationRow(teacher))
 
-/** True when the list is still the offline demo TEA-* seed (not HR / not API mode). */
 export const isUsingDemoTeacherRoster = () => false
 
 export const emptyTeacherAllocationFilters = {

@@ -1,12 +1,9 @@
-import { liveArray } from '../../../Common/RBAC/liveArray'
-import { getDriverOptions } from '../DriverManagement/driverManagementData'
-import { getVehicles } from '../VehicleManagement/vehicleManagementData'
-import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus'
+import { liveArray } from '../../../Common/RBAC/liveArray.js'
+import { getDriverOptions } from '../DriverManagement/driverManagementData.js'
+import { getVehicles } from '../VehicleManagement/vehicleManagementData.js'
+import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus.js'
 
-/** @deprecated Use getRouteDriverOptions() — kept for any static imports */
 export const DRIVER_OPTIONS = []
-
-/** @deprecated Use getRouteVehicleOptions() */
 export const VEHICLE_OPTIONS = []
 
 export function getRouteDriverOptions() {
@@ -237,6 +234,4 @@ export async function deleteRoute(id) {
     return saveRoutes(next)
 }
 
-/** Prefer getRoutes() after hydrate — empty in API mode via getTransportRows. */
 export const ROUTES = liveArray(getRoutes)
-

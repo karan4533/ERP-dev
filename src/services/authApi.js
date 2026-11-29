@@ -1,4 +1,4 @@
-import { apiRequest, clearAccessToken, setAccessToken } from './apiClient'
+import { apiRequest, clearAccessToken, setAccessToken } from './apiClient.js'
 
 /** Normalize partner TokenResponse and older { user } payloads into one shape. */
 const normalizeLogin = (data) => {

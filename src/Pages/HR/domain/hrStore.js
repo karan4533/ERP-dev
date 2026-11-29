@@ -1,9 +1,9 @@
-import { HR_KEYS, cacheHrCollection, clearHrLocalCache, emitHrStoreChange } from './hrStorage'
-import { SEED, ONBOARDING_ITEMS } from './hrSeed'
-import { PAYROLL_CONFIG } from './payrollConfig'
-import { buildSalaryRow, calculateReferralBonus, summarizePayroll } from './payrollCalculations'
-import { isLockedStatus } from './hrStatus'
-import { connectHrApi, markHrSeeded, pullHrSnapshot, pushHrKey } from '../../../services/hrApi'
+import { HR_KEYS, cacheHrCollection, clearHrLocalCache, emitHrStoreChange } from './hrStorage.js'
+import { SEED, ONBOARDING_ITEMS } from './hrSeed.js'
+import { PAYROLL_CONFIG } from './payrollConfig.js'
+import { buildSalaryRow, calculateReferralBonus, summarizePayroll } from './payrollCalculations.js'
+import { isLockedStatus } from './hrStatus.js'
+import { connectHrApi, markHrSeeded, pullHrSnapshot, pushHrKey } from '../../../services/hrApi.js'
 
 const cache = {}
 let remote = false
@@ -224,6 +224,20 @@ export const saveAnnouncements = (rows) => write(HR_KEYS.announcements, rows)
 export const getClaims = () => read(HR_KEYS.claims, SEED.claims || [])
 export const saveClaims = (rows) => write(HR_KEYS.claims, rows)
 
+const pad2 = (n) => String(n).padStart(2, '0')
+
+/** Today's date as YYYY-MM-DD (local time). */
+export const todayIso = () => {
+    const d = new Date()
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+}
+
+/** Today's date as DD-MM-YYYY (local time), the format HR screens display. */
+export const todayDmy = () => {
+    const d = new Date()
+    return `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()}`
+}
+
 export const nextId = (prefix, rows) => {
     const numbers = asList(rows, []).map((row) => Number(String(row.id).split('-').pop())).filter((n) => !Number.isNaN(n))
     const next = (numbers.length ? Math.max(...numbers) : 0) + 1
@@ -234,7 +248,7 @@ export const employeeName = (id) => getEmployee(id)?.name || id || '—'
 
 export const pushNotification = (notice) => {
     const rows = getNotifications()
-    saveNotifications([{ id: nextId('HR-NTF', rows), isRead: false, postedBy: 'HR', notificationDate: '24-09-2026', relatedDate: '', ...notice }, ...rows])
+    saveNotifications([{ id: nextId('HR-NTF', rows), isRead: false, postedBy: 'HR', notificationDate: todayDmy(), relatedDate: '', ...notice }, ...rows])
 }
 
 export const queueCommunication = ({ channel, subject, audience }) => {

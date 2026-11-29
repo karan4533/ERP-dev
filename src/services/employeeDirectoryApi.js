@@ -1,10 +1,10 @@
-import { apiRequest, getAccessToken, isApiEmployeeDirectoryEnabled } from './apiClient'
-import { listAdminUsersApi } from './adminUsersApi'
-import { fromApiUser } from '../Common/RBAC/createdUsersData'
+import { apiRequest, getAccessToken, isApiEmployeeDirectoryEnabled } from './apiClient.js'
+import { listAdminUsersApi } from './adminUsersApi.js'
+import { fromApiUser } from '../Common/RBAC/createdUsersData.js'
 import {
     buildEmployeeDetailFromUser,
     mapCreatedUserToEmployeeRow,
-} from '../Common/EmployeeDatabase/employeeDatabaseData'
+} from '../Common/EmployeeDatabase/employeeDatabaseData.js'
 
 /** True when the Administrator Employee Database should read the server (flag on + real session). */
 export const canUseEmployeeDirectoryApi = () =>

@@ -19,116 +19,28 @@ import {
 } from 'lucide-react'
 import ExportModal from '../../../Common/CommonComponents/ExportModal'
 import { useAuth } from '../../../context/AuthContext'
+import { submitBookRequest, updateBookRequest } from '../libraryData'
+import useLibraryData from '../useLibraryData'
 
-const STORAGE_KEY = 'school-erp-library-book-requests-v1'
-
-const INITIAL_REQUESTS = [
-    {
-        id: 'BR-2026-001',
-        bookTitle: 'Concepts of Physics (Vol 1 & 2)',
-        author: 'H.C. Verma',
-        isbn: '978-8177091878',
-        requesterId: 'STU-10-A-01',
-        requesterName: 'Aariv Doddi',
-        requesterType: 'Student',
-        classSection: 'Grade 10-A',
-        department: 'Physics / Science',
-        purpose: 'Reference for CBSE Board preparation and competitive exams.',
-        priority: 'High',
-        requestDate: '2026-10-24',
-        status: 'Approved & Reserved',
-        adminRemarks: 'Procurement initiated with Bharati Bhawan distributors.',
-    },
-    {
-        id: 'BR-2026-002',
-        bookTitle: 'Advanced Organic Chemistry: Structure and Mechanisms',
-        author: 'Francis A. Carey, Richard J. Sundberg',
-        isbn: '978-0387683461',
-        requesterId: 'EMP-TCH-004',
-        requesterName: 'Dr. Ramesh Sharma',
-        requesterType: 'Staff',
-        classSection: 'Senior Faculty',
-        department: 'Chemistry',
-        purpose: 'Curriculum development and lesson planning for Grade 11-12 Advanced batches.',
-        priority: 'High',
-        requestDate: '2026-10-26',
-        status: 'Procured',
-        adminRemarks: 'Added to Main Library Science Block A, Shelf 4.',
-    },
-    {
-        id: 'BR-2026-003',
-        bookTitle: 'To Kill a Mockingbird (Graphic Novel Edition)',
-        author: 'Harper Lee, Fred Fordham',
-        isbn: '978-0062798183',
-        requesterId: 'STU-09-B-14',
-        requesterName: 'Priya Patel',
-        requesterType: 'Student',
-        classSection: 'Grade 9-B',
-        department: 'English Literature',
-        purpose: 'Supplementary reading for Book Club and English term project.',
-        priority: 'Standard',
-        requestDate: '2026-11-02',
-        status: 'Pending Review',
-        adminRemarks: '',
-    },
-    {
-        id: 'BR-2026-004',
-        bookTitle: 'Python Data Science Handbook: Essential Tools for Working with Data',
-        author: 'Jake VanderPlas',
-        isbn: '978-1491957660',
-        requesterId: 'EMP-TCH-009',
-        requesterName: 'Anita Menon',
-        requesterType: 'Staff',
-        classSection: 'Computer Science HOD',
-        department: 'Computer Science',
-        purpose: 'Coding lab reference material for AI & Data Analysis elective module.',
-        priority: 'Standard',
-        requestDate: '2026-11-05',
-        status: 'Pending Review',
-        adminRemarks: '',
-    },
-    {
-        id: 'BR-2026-005',
-        bookTitle: 'The Story of Civilization: Complete Set',
-        author: 'Will Durant',
-        isbn: '978-1567310238',
-        requesterId: 'STU-12-C-08',
-        requesterName: 'Kabir Mehta',
-        requesterType: 'Student',
-        classSection: 'Grade 12-C',
-        department: 'History',
-        purpose: 'Out of scope multi-volume private reading.',
-        priority: 'Low',
-        requestDate: '2026-10-15',
-        status: 'Rejected',
-        adminRemarks: 'Multiple volume encyclopedia exceeding institutional loan budget for individual student; digital archive accessible in Computer Lab.',
-    },
-]
-
-const readRequests = () => {
-    try {
-        const stored = localStorage.getItem(STORAGE_KEY)
-        if (stored) {
-            const parsed = JSON.parse(stored)
-            if (Array.isArray(parsed) && parsed.length > 0) return parsed
-        }
-    } catch {
-        /* ignore */
-    }
-    return INITIAL_REQUESTS
-}
-
-const saveRequests = (items) => {
-    try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
-    } catch {
-        /* ignore */
-    }
-}
-
+// Raw server rows use the shared library request shape; this screen shows them under its own labels.
+const toRequestView = (row) => ({
+    ...row,
+    bookTitle: row.title,
+    requesterName: row.requestedBy,
+    requesterType: row.requestedByRole === 'Student' ? 'Student' : 'Staff',
+    requesterId: row.requesterId || row.memberId || '',
+    classSection: row.classSection || '',
+    department: row.category || '',
+    purpose: row.reason,
+    priority: row.priority || 'Standard',
+    adminRemarks: row.librarianRemarks,
+})
 export default function BookRequestsList() {
     const { role } = useAuth()
-    const [requests, setRequests] = useState(readRequests)
+    const { requests: rawRequests, loading, error, reload } = useLibraryData()
+    const requests = useMemo(() => rawRequests.map(toRequestView), [rawRequests])
+    const [busy, setBusy] = useState(false)
+    const [notice, setNotice] = useState(null)
     const [searchTerm, setSearchTerm] = useState('')
     const [statusFilter, setStatusFilter] = useState('ALL')
     const [typeFilter, setTypeFilter] = useState('ALL')
@@ -177,18 +89,30 @@ export default function BookRequestsList() {
         }
     }, [requests])
 
-    const handleCreateRequest = (e) => {
+    const handleCreateRequest = async (e) => {
         e.preventDefault()
-        const newRecord = {
-            id: `BR-2026-${String(requests.length + 1).padStart(3, '0')}`,
-            ...newForm,
-            requestDate: new Date().toISOString().split('T')[0],
-            status: 'Pending Review',
-            adminRemarks: '',
+        if (busy) return
+        setBusy(true)
+        const saved = await submitBookRequest({
+            title: newForm.bookTitle,
+            author: newForm.author,
+            isbn: newForm.isbn,
+            category: newForm.department,
+            reason: newForm.purpose,
+            requestedBy: newForm.requesterName,
+            requestedByRole: newForm.requesterType,
+            memberId: newForm.requesterId,
+            requesterId: newForm.requesterId,
+            classSection: newForm.classSection,
+            priority: newForm.priority,
+        })
+        setBusy(false)
+        if (!saved.success) {
+            setNotice({ ok: false, message: saved.message })
+            return
         }
-        const updated = [newRecord, ...requests]
-        setRequests(updated)
-        saveRequests(updated)
+        await reload()
+        setNotice({ ok: true, message: saved.message })
         setIsAddModalOpen(false)
         setNewForm({
             bookTitle: '',
@@ -204,16 +128,24 @@ export default function BookRequestsList() {
         })
     }
 
-    const handleUpdateStatus = (id, newStatus, remarks = '') => {
-        const updated = requests.map((r) =>
-            r.id === id ? { ...r, status: newStatus, adminRemarks: remarks || r.adminRemarks } : r
-        )
-        setRequests(updated)
-        saveRequests(updated)
+    const handleUpdateStatus = async (id, newStatus, remarks = '') => {
+        if (busy) return
+        setBusy(true)
+        const current = requests.find((r) => r.id === id)
+        const saved = await updateBookRequest(id, {
+            status: newStatus,
+            librarianRemarks: remarks || current?.librarianRemarks || '',
+        })
+        setBusy(false)
+        if (!saved.success) {
+            setNotice({ ok: false, message: saved.message })
+            return
+        }
+        await reload()
+        setNotice({ ok: true, message: `Request ${id} marked as ${newStatus}.` })
         setSelectedRequest(null)
         setActionNotes('')
     }
-
     const getStatusBadge = (status) => {
         switch (status) {
             case 'Approved & Reserved':
@@ -250,6 +182,19 @@ export default function BookRequestsList() {
                     Book Requests & Requisitions
                 </NavLink>
             </div>
+
+            {loading && (
+                <div role='status' className='p-4 rounded-xl text-xs border bg-slate-50 text-slate-700 border-slate-200'>Loading book requests from the server…</div>
+            )}
+            {error && (
+                <div role='alert' className='p-4 rounded-xl text-xs flex items-center justify-between border bg-rose-50 text-rose-800 border-rose-200'>
+                    <span className='font-medium'>{error}</span>
+                    <button type='button' onClick={reload} className='font-bold underline'>Retry</button>
+                </div>
+            )}
+            {notice && (
+                <div role={notice.ok ? 'status' : 'alert'} className={`p-4 rounded-xl text-xs font-medium border ${notice.ok ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}`}>{notice.message}</div>
+            )}
 
             {/* Header & Primary Action */}
             <div className='flex flex-col sm:flex-row sm:items-center justify-between gap-4'>
@@ -412,7 +357,7 @@ export default function BookRequestsList() {
                                             {req.status === 'Approved & Reserved' && (
                                                 <button
                                                     type='button'
-                                                    onClick={() => handleUpdateStatus(req.id, 'Procured', 'Catalog accession number generated.')}
+                                                    onClick={() => handleUpdateStatus(req.id, 'Procured', 'Marked as procured by the library desk.')}
                                                     className='px-2.5 py-1 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700'
                                                 >
                                                     Mark Procured

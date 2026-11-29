@@ -6,13 +6,9 @@ import { addSampleQuestion, ROUTE_BASE } from './sampleQuestionsData'
 const AddSampleQuestion = () => {
     const navigate = useNavigate()
 
-    const handleSave = async (values) => {
-        try {
-            await addSampleQuestion(values)
-            navigate(ROUTE_BASE)
-        } catch (error) {
-            window.alert(error?.message || 'Could not save sample question.')
-        }
+    const handleSave = (values) => {
+        addSampleQuestion(values)
+        navigate(ROUTE_BASE)
     }
 
     return (

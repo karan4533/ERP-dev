@@ -1,7 +1,7 @@
-import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient.js'
 
 export const isApiOpsEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_OPS
+    const explicit = import.meta.env?.VITE_USE_API_OPS
     if (explicit !== undefined && explicit !== '') return String(explicit) === 'true'
     return isApiAuthEnabled()
 }

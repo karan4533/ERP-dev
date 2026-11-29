@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiNotificationsEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiNotificationsEnabled } from './apiClient.js'
 
 export const canUseNotificationsApi = () => isApiNotificationsEnabled() && Boolean(getAccessToken())
 

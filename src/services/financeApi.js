@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiFinanceEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiFinanceEnabled } from './apiClient.js'
 
 /**
  * Finance calls always run as the signed-in user. There is no fallback login: with no token the
@@ -40,6 +40,13 @@ export async function resetFinanceStateApi() {
     return apiRequest('/finance/state/reset', { method: 'POST' })
 }
 
+/** Per-role approval caps for the campus; decide-approval enforces them on the server. */
+export async function getApprovalLimitsApi() {
+    const connected = await connectFinanceApi()
+    if (!connected) throw new Error('Finance API is not available')
+    return apiRequest('/finance/approval-limits')
+}
+
 export async function putFinanceCollection(collection, items) {
     const connected = await connectFinanceApi()
     if (!connected) throw new Error('Finance API is not available')
@@ -64,4 +71,6 @@ export const feeReminderSweepApi = () => postAction('reminder-sweep', {})
 export const applyHrConcessionsApi = () => postAction('apply-hr-concessions', {})
 export const postPayrollVoucherApi = (body) => postAction('post-payroll-voucher', body)
 export const decideApprovalApi = (body) => postAction('decide-approval', body)
+export const reverseTransactionApi = (body) => postAction('reverse-transaction', body)
+export const editNarrationApi = (body) => postAction('edit-narration', body)
 export const postTransportEnrollmentFeeApi = (body) => postAction('post-transport-enrollment-fee', body)

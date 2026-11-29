@@ -119,4 +119,3 @@ export function hydrateInventoryItemsFromApi() {
     return hydrateCampusKey('schoolerp-hk-inventory-v1', DEFAULT_INVENTORY_ITEMS)
 }
 export const INVENTORY_ITEMS = DEFAULT_INVENTORY_ITEMS
-

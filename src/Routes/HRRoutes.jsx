@@ -1,6 +1,6 @@
+import AttendanceAndLeaveWorkspace from '../Common/AttendanceAndLeave/AttendanceAndLeaveWorkspace'
+import { EnterpriseOperationsRoutes } from './EnterpriseOperationsRoutes'
 import React from 'react'
-import AssignedAuditObservations from '../Common/auditDomain/AssignedAuditObservations'
-import { staffCommonRoutes } from '../Common/staffCommonRoutes'
 import { Route, Routes as ReactRoutes, Navigate } from 'react-router-dom'
 import Dashboard from '../Pages/HR/Dashboard/Dashboard'
 import EmployeesList from '../Pages/HR/EmployeeManagement/EmployeesList'
@@ -13,15 +13,12 @@ import Onboarding from '../Pages/HR/Onboarding/Onboarding'
 import Offers from '../Pages/HR/Onboarding/Offers'
 import Attendance from '../Pages/HR/Attendance/Attendance'
 import LeaveManagement from '../Pages/HR/LeaveManagement/LeaveManagement'
-import ReceivedLeaveRequestsList from '../Common/LeaveRequest/ReceivedLeaveRequestsList'
-import ViewReceivedLeaveRequestPage from '../Common/LeaveRequest/ViewReceivedLeaveRequestPage'
 import Training from '../Pages/HR/Training/Training'
 import Performance from '../Pages/HR/Performance/Performance'
 import Payroll from '../Pages/HR/Payroll/Payroll'
 import ChildConcession from '../Pages/HR/Payroll/ChildConcession'
 import Disciplinary from '../Pages/HR/Relations/Disciplinary'
 import ExitFormalities from '../Pages/HR/Exit/ExitFormalities'
-import StaffRelievingApply from '../Common/HR/StaffRelievingApply'
 import Reports from '../Pages/HR/Reports/Reports'
 import Notifications from '../Pages/HR/Notifications/Notifications'
 import Announcements from '../Pages/HR/Announcements/Announcements'
@@ -31,7 +28,7 @@ import { getEmployees, isHrRemoteReady } from '../Pages/HR/domain/hrStore'
 
 const FALLBACK_EMPLOYEE_ID = 'EMP-QMIS-001'
 
-/** Resolve after HR hydrate — never touch the store at module load (eager App import). */
+/** Resolve after HR hydrate (HRLayout gates routes until the store is ready). */
 const DefaultEmployeeProfileRedirect = () => {
     const firstId = isHrRemoteReady() ? getEmployees()[0]?.id : null
     return <Navigate to={`/hr/employee-management/employee-profile/${firstId || FALLBACK_EMPLOYEE_ID}`} replace />
@@ -57,14 +54,10 @@ const HRRoutes = () => {
             <Route path="/hr/onboarding/observations" element={<Onboarding />} />
             <Route path="/hr/onboarding/shadow-mentor" element={<Onboarding />} />
             <Route path="/hr/onboarding-checklist" element={<Onboarding />} />
+            <Route path="/hr/attendance-and-leave" element={<AttendanceAndLeaveWorkspace defaultTab="overview" />} />
             <Route path="/hr/attendance" element={<Attendance />} />
             <Route path="/hr/leave-management/policies" element={<LeaveManagement />} />
             <Route path="/hr/leave-management" element={<LeaveManagement />} />
-            <Route
-                path="/hr/leave-request/received"
-                element={<ReceivedLeaveRequestsList roleKey="hr" description="Staff leave requests that reached HR after the department head." />}
-            />
-            <Route path="/hr/leave-request/received/view/:id" element={<ViewReceivedLeaveRequestPage roleKey="hr" />} />
             <Route path="/hr/training-records" element={<Training />} />
             <Route path="/hr/training-feedback" element={<Training />} />
             <Route path="/hr/training" element={<Training />} />
@@ -82,15 +75,15 @@ const HRRoutes = () => {
             <Route path="/hr/payroll" element={<Navigate to="/hr/payroll/salary-statement" replace />} />
             <Route path="/hr/disciplinary" element={<Disciplinary />} />
             <Route path="/hr/exit" element={<ExitFormalities />} />
-            <Route path="/hr/relieving-application" element={<StaffRelievingApply />} />
             <Route path="/hr/reports" element={<Reports />} />
             <Route path="/hr/notifications" element={<Notifications />} />
             <Route path="/hr/announcements/add" element={<AddAnnouncement />} />
             <Route path="/hr/announcements/view/:id" element={<ViewAnnouncement />} />
             <Route path="/hr/announcements" element={<Announcements />} />
+            {/* Enterprise Functional Operations (Stores, Gate Pass, File Room, Ticketing, Monitoring, Lost & Found) */}
+            {EnterpriseOperationsRoutes({ basePath: '/hr', role: 'hr' })}
+
             <Route path="*" element={<Navigate to="/hr/dashboard" replace />} />
-            {staffCommonRoutes('/hr', 'hr', 'HR', { notifications: false, leaveKey: 'hr' })}
-            <Route path="/hr/audit-observations" element={<AssignedAuditObservations />} />
         </ReactRoutes>
     )
 }

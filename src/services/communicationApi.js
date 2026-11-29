@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiCommunicationEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiCommunicationEnabled } from './apiClient.js'
 
 export const canUseCommunicationApi = () => isApiCommunicationEnabled() && Boolean(getAccessToken())
 

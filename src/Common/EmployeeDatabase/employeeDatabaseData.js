@@ -3,9 +3,9 @@ import {
     CREATABLE_ROLE_LABELS,
     getAllCreatedUsers,
     getCreatedUserById,
-} from '../RBAC/createdUsersData'
-import { liveArray } from '../RBAC/liveArray'
-import { ROLES } from '../../constants/roles'
+} from '../RBAC/createdUsersData.js'
+import { liveArray } from '../RBAC/liveArray.js'
+import { ROLES } from '../../constants/roles.js'
 
 export const DEPARTMENTS = [
     'Teacher',

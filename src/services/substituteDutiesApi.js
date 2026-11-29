@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient.js'
 
 /** Substitute duty lives only on the server; there is no browser-only mode. */
 export const canUseSubstituteDutiesApi = () => isApiAuthEnabled() && Boolean(getAccessToken())

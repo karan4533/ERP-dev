@@ -1,7 +1,7 @@
-import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient.js'
 
 export const isApiCampusAuditEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_CAMPUS_AUDIT
+    const explicit = import.meta.env?.VITE_USE_API_CAMPUS_AUDIT
     if (explicit !== undefined && explicit !== '') return String(explicit) === 'true'
     return isApiAuthEnabled()
 }

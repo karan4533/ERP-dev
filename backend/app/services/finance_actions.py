@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.deps import role_code_for
-from app.models import FinanceRecord, HrRecord, User
+from app.models import FinanceApprovalLimit, FinanceRecord, HrRecord, User
+from app.models.finance import FINANCE_APPROVAL_LIMIT_CATEGORIES
 from app.services import finance as fin
 from app.services.audit import write_audit
 from app.services.errors import fail
@@ -847,6 +848,194 @@ def collect_payment(db: Session, actor: User, payload: dict) -> dict:
     return {"success": True, "transaction": transaction, "receipt": receipt, "state": saved}
 
 
+# ---- Ledger reversals and narration edits (Finance Batch 4) ----
+# Reversals never delete or edit a posted row. Each active row gets a contra copy that points back at
+# it (`reversalOf`) with the debit/credit (or receipt/payment, deposit/withdrawal) columns swapped.
+
+_BOOK_KEYS = ("glEntries", "dayBookEntries", "cashBookEntries", "bankBookEntries", "onlineBookEntries")
+_CONTRA_SWAPS = (("debit", "credit"), ("deposit", "withdrawal"), ("receipt", "payment"))
+
+
+def _active_book_rows(data: dict, txn_id: str) -> list[tuple[str, dict]]:
+    """Posted book rows of a transaction that have not been reversed yet (live references into `data`)."""
+    reversed_ids = {
+        str(row.get("reversalOf"))
+        for key in _BOOK_KEYS
+        for row in (data.get(key) or [])
+        if row and row.get("reversalOf")
+    }
+    active = []
+    for key in _BOOK_KEYS:
+        for row in data.get(key) or []:
+            if not row or row.get("reversalOf"):
+                continue
+            if str(row.get("sourceTransactionId") or "") != str(txn_id):
+                continue
+            if str(row.get("id")) in reversed_ids:
+                continue
+            active.append((key, row))
+    return active
+
+
+def _reverse_books(data: dict, txn_id: str, *, reason: str, actor_email: str) -> int:
+    """Post contra copies of every active book row of a transaction. Returns how many rows were reversed."""
+    now = _now()
+    count = 0
+    for key, row in _active_book_rows(data, txn_id):
+        contra = dict(row)
+        contra["id"] = f"{row.get('id')}-REV"
+        contra["reversalOf"] = row.get("id")
+        contra["reversalReason"] = reason
+        contra["reversedAt"] = now
+        contra["reversedBy"] = actor_email
+        for left, right in _CONTRA_SWAPS:
+            if left in row or right in row:
+                contra[left] = row.get(right, "—")
+                contra[right] = row.get(left, "—")
+        if "status" in contra:
+            contra["status"] = "Reversed"
+        for text_key in ("description", "narration"):
+            if row.get(text_key):
+                contra[text_key] = f"Reversal — {row.get(text_key)}"
+        data[key] = [contra, *(data.get(key) or [])]
+        count += 1
+    return count
+
+
+def _set_book_narration(data: dict, txn_id: str, narration: str) -> int:
+    count = 0
+    for _key, row in _active_book_rows(data, txn_id):
+        for text_key in ("description", "narration"):
+            if text_key in row:
+                row[text_key] = narration
+        count += 1
+    return count
+
+
+def reverse_transaction(db: Session, actor: User, payload: dict) -> dict:
+    """Reverse a posted money-out entry (payout or expense) with contra entries. Money-in and cheque entries have their own workflows."""
+    txn_id = str(payload.get("transactionId") or "").strip()
+    reason = str(payload.get("reason") or "").strip()
+    if not reason:
+        fail(400, "validation_error", "A reason is required to reverse an entry.")
+    state = fin.get_state(db, actor)
+    data = dict(state["data"])
+    transactions = list(data.get("transactions") or [])
+    txn = next((t for t in transactions if str(t.get("id")) == txn_id), None)
+    if txn is None:
+        fail(404, "not_found", "Transaction not found.")
+    status = str(txn.get("status") or "").upper()
+    if status == "REVERSED":
+        fail(409, "already_reversed", f"{txn.get('transactionNo')} is already reversed.")
+    if status != "POSTED":
+        fail(409, "conflict", f"{txn.get('transactionNo')} is {txn.get('status')}; only posted entries can be reversed.")
+    if str(txn.get("direction") or "").upper() != "OUT":
+        fail(409, "reversal_not_supported", "Money-in entries are reversed through the fee workflow, not here.")
+    if txn.get("chequeDetails") or str(txn.get("paymentMode") or "").upper() == "CHEQUE":
+        fail(409, "reversal_not_supported", "Cheque entries are reversed by marking the cheque bounced or cancelled.")
+    if str(txn.get("sourceModule") or "").upper() == "PAYROLL":
+        fail(409, "reversal_not_supported", "Payroll vouchers are reversed in HR, because HR also records the month as paid.")
+
+    now = _now()
+    txn["status"] = "REVERSED"
+    txn["reversedAt"] = now
+    txn["reversedBy"] = actor.email
+    txn["reversalReason"] = reason
+    reversed_rows = _reverse_books(data, txn_id, reason=reason, actor_email=actor.email or "")
+    if reversed_rows == 0:
+        fail(409, "nothing_to_reverse", f"No ledger entries were found for {txn.get('transactionNo')}. Nothing was reversed.")
+
+    audit = list(data.get("auditLog") or [])
+    audit.insert(
+        0,
+        {
+            "id": f"AUD-{uuid4().hex[:8]}",
+            "performedAt": now,
+            "performedBy": actor.email,
+            "action": "LEDGER_ENTRY_REVERSED",
+            "entity": "Transaction",
+            "entityId": txn_id,
+            "oldValue": "POSTED",
+            "newValue": "REVERSED",
+            "reason": reason,
+        },
+    )
+    write_audit(
+        db,
+        action="FINANCE_LEDGER_REVERSED",
+        entity_type="finance_transaction",
+        entity_id=txn_id,
+        actor_id=actor.id,
+        campus_id=actor.campus_id,
+        details=(
+            f"transaction={txn.get('transactionNo')};amount={float(txn.get('amount') or 0):.2f};"
+            f"contraEntries={reversed_rows};reason={reason}"
+        ),
+    )
+    data["transactions"] = transactions
+    data["auditLog"] = audit
+    saved = _save(db, actor, data)
+    return {"success": True, "transaction": txn, "reversedEntries": reversed_rows, "state": saved}
+
+
+def edit_narration(db: Session, actor: User, payload: dict) -> dict:
+    """Change the narration of a transaction and its posted book rows. Amounts never change."""
+    txn_id = str(payload.get("transactionId") or "").strip()
+    narration = str(payload.get("narration") or "").strip()
+    reason = str(payload.get("reason") or "").strip()
+    if not narration:
+        fail(400, "validation_error", "Narration is required.")
+    state = fin.get_state(db, actor)
+    data = dict(state["data"])
+    transactions = list(data.get("transactions") or [])
+    txn = next((t for t in transactions if str(t.get("id")) == txn_id), None)
+    if txn is None:
+        fail(404, "not_found", "Transaction not found.")
+    status = str(txn.get("status") or "").upper()
+    if status == "REVERSED":
+        fail(409, "conflict", f"{txn.get('transactionNo')} is reversed; its narration can no longer change.")
+    posted = status == "POSTED" or bool(_active_book_rows(data, txn_id))
+    if posted and not reason:
+        fail(400, "validation_error", "A reason is required to edit narration after posting.")
+
+    old = txn.get("narration") or next(
+        (str(row.get("description") or row.get("narration") or "") for _k, row in _active_book_rows(data, txn_id)),
+        "",
+    )
+    txn["narration"] = narration
+    _set_book_narration(data, txn_id, narration)
+
+    now = _now()
+    audit = list(data.get("auditLog") or [])
+    audit.insert(
+        0,
+        {
+            "id": f"AUD-{uuid4().hex[:8]}",
+            "performedAt": now,
+            "performedBy": actor.email,
+            "action": "NARRATION_CHANGED",
+            "entity": "Transaction",
+            "entityId": txn_id,
+            "oldValue": old,
+            "newValue": narration,
+            "reason": reason,
+        },
+    )
+    write_audit(
+        db,
+        action="FINANCE_NARRATION_CHANGED",
+        entity_type="finance_transaction",
+        entity_id=txn_id,
+        actor_id=actor.id,
+        campus_id=actor.campus_id,
+        details=f"transaction={txn.get('transactionNo')};reason={reason or 'not posted'}",
+    )
+    data["transactions"] = transactions
+    data["auditLog"] = audit
+    saved = _save(db, actor, data)
+    return {"success": True, "transaction": txn, "state": saved}
+
+
 def settle_cheque(db: Session, actor: User, payload: dict) -> dict:
     _require_desk_collector(db, actor)
     state = fin.get_state(db, actor)
@@ -866,7 +1055,18 @@ def settle_cheque(db: Session, actor: User, payload: dict) -> dict:
         fail(400, "validation_error", "Invalid cheque status.")
 
     old = cheque.get("status")
+    if old == next_status:
+        fail(409, "conflict", f"Cheque is already {next_status}.")
+    if old in {"BOUNCED", "CANCELLED"} and next_status == "CLEARED":
+        # Its ledger entries were reversed when it closed; a second clearance would repost them under the same ids.
+        fail(409, "cheque_closed", f"Cheque {cheque.get('chequeNo')} is {old}; record the re-presented cheque as a new entry.")
+    reason = str(payload.get("reason") or "").strip()
+    if next_status in {"BOUNCED", "CANCELLED"} and not reason:
+        fail(400, "validation_error", "A reason is required to mark a cheque bounced or cancelled.")
     cheque["status"] = next_status
+    cheque["statusReason"] = reason
+    cheque["statusChangedAt"] = _now()
+    cheque["statusChangedBy"] = actor.email
     for txn in transactions:
         if txn.get("id") == cheque.get("transactionId"):
             if next_status == "CLEARED":
@@ -902,6 +1102,32 @@ def settle_cheque(db: Session, actor: User, payload: dict) -> dict:
             )
             _append_accounting_posting(data, cleared_txn, student)
 
+    # The money never arrived: take back what the clearance paid, and reverse what the clearance posted.
+    reversed_entries = 0
+    if next_status in {"BOUNCED", "CANCELLED"}:
+        reversed_entries = _reverse_books(
+            data,
+            cheque.get("transactionId"),
+            reason=f"Cheque {cheque.get('chequeNo')} {next_status.lower()}: {reason}",
+            actor_email=actor.email or "",
+        )
+    restored = next_status in {"BOUNCED", "CANCELLED"} and bool(cheque.get("allocationsApplied"))
+    if restored:
+        cheque["allocationsApplied"] = False
+        for alloc in cheque.get("installmentAllocations") or []:
+            row = next((i for i in installments if i.get("id") == alloc.get("installmentId")), None)
+            if not row:
+                continue
+            paid = max(0.0, float(row.get("paidAmount") or 0) - float(alloc.get("amount") or 0))
+            row["paidAmount"] = paid
+            row["balanceAmount"] = max(0.0, float(row.get("netAmount") or row.get("feeAmount") or 0) - paid)
+            row["status"] = "PARTIALLY_PAID" if paid > 0 else "UNPAID"
+            row.pop("forcedStatus", None)
+    if next_status in {"BOUNCED", "CANCELLED"}:
+        for receipt in receipts:
+            if receipt.get("transactionId") == cheque.get("transactionId"):
+                receipt["status"] = _LEDGER_STATUS_FOR_CHEQUE[next_status]
+
     audit.insert(
         0,
         {
@@ -913,8 +1139,20 @@ def settle_cheque(db: Session, actor: User, payload: dict) -> dict:
             "entityId": cheque_id,
             "oldValue": old,
             "newValue": next_status,
-            "reason": payload.get("reason"),
+            "reason": reason,
         },
+    )
+    write_audit(
+        db,
+        action=f"FINANCE_CHEQUE_{next_status}",
+        entity_type="finance_cheque",
+        entity_id=str(cheque_id),
+        actor_id=actor.id,
+        campus_id=actor.campus_id,
+        details=(
+            f"from={old};to={next_status};amount={float(cheque.get('amount') or 0):.2f};"
+            f"instalmentsRestored={'yes' if restored else 'no'};contraEntries={reversed_entries};reason={reason}"
+        ),
     )
     if old != next_status:
         for receipt in receipts:
@@ -972,6 +1210,12 @@ def send_receipt(db: Session, actor: User, payload: dict) -> dict:
     receipt = next((r for r in receipts if r.get("id") == receipt_id), None)
     if receipt is None:
         fail(404, "not_found", "Receipt not found.")
+    if (receipt.get("status") or "Issued") != "Issued":
+        fail(
+            409,
+            "receipt_not_issued",
+            f"Receipt {receipt.get('receiptNo') or receipt_id} is {receipt.get('status')}; only issued receipts can be sent.",
+        )
 
     student = next((s for s in students if str(s.get("id")) == str(receipt.get("studentId"))), None) or {}
     receipt_no = receipt.get("receiptNo") or receipt_id
@@ -1033,6 +1277,15 @@ def send_receipt(db: Session, actor: User, payload: dict) -> dict:
             "reason": delivery.get("message") or status,
         },
     )
+    write_audit(
+        db,
+        action=f"FINANCE_RECEIPT_SEND_{status.upper()}",
+        entity_type="fee_receipt",
+        entity_id=str(receipt_no),
+        actor_id=actor.id,
+        campus_id=actor.campus_id,
+        details=f"channel={channel};delivered={'yes' if delivered else 'no'};status={status}",
+    )
     data["receipts"] = receipts
     data["auditLog"] = audit
     saved = _save(db, actor, data)
@@ -1075,6 +1328,8 @@ def send_payment_link(db: Session, actor: User, payload: dict) -> dict:
     )
     if link is None:
         fail(404, "not_found", "Payment link not found.")
+    if str(link.get("status") or "").upper() != "OPEN":
+        fail(409, "link_not_open", f"Payment link {link.get('reference')} is {link.get('status')}; only open links can be sent.")
 
     student = next((s for s in students if str(s.get("id")) == str(link.get("studentId"))), None) or {}
     student_name = str(student.get("name") or student.get("shortName") or "")
@@ -1132,6 +1387,15 @@ def send_payment_link(db: Session, actor: User, payload: dict) -> dict:
             "reason": delivery.get("message") or status,
         },
     )
+    write_audit(
+        db,
+        action=f"FINANCE_PAYMENT_LINK_SEND_{status.upper()}",
+        entity_type="payment_link",
+        entity_id=str(link.get("id")),
+        actor_id=actor.id,
+        campus_id=actor.campus_id,
+        details=f"channel={channel};delivered={'yes' if delivery.get('delivered') else 'no'};status={status};reference={ref}",
+    )
     data["paymentLinks"] = links
     data["auditLog"] = audit
     saved = _save(db, actor, data)
@@ -1180,7 +1444,10 @@ def create_gateway_intent(db: Session, actor: User, payload: dict) -> dict:
         "gateway": provider.get("gateway") or "stub",
         "providerOrderId": provider.get("providerOrderId"),
         "razorpayKeyId": provider.get("razorpayKeyId"),
+        # Demo and stub orders are not live merchant charges.
+        "demo": bool(provider.get("demo")) or str(provider.get("gateway") or "").lower() == "stub",
         "createdAt": _now(),
+        "createdBy": actor.email,
     }
     links.insert(0, link)
     db.add(
@@ -1696,22 +1963,129 @@ def _parse_money(value) -> float:
         return 0.0
 
 
+APPROVAL_DECISION_STATUS = {"approved": "Approved", "rejected": "Rejected", "returned": "Returned"}
+
+
+def approval_limit_category(row: dict) -> str:
+    category = str(row.get("category") or "").strip().lower().replace(" ", "_").replace("-", "_")
+    return category if category in FINANCE_APPROVAL_LIMIT_CATEGORIES else "general"
+
+
+def _approval_limit_for(db: Session, actor: User, role: str, category: str) -> FinanceApprovalLimit | None:
+    rows = db.scalars(
+        select(FinanceApprovalLimit).where(
+            FinanceApprovalLimit.campus_id == actor.campus_id,
+            FinanceApprovalLimit.role_code == role,
+            FinanceApprovalLimit.category.in_({category, "general"}),
+        )
+    ).all()
+    by_category = {r.category: r for r in rows}
+    return by_category.get(category) or by_category.get("general")
+
+
+def list_approval_limits(db: Session, actor: User) -> list[dict]:
+    rows = db.scalars(
+        select(FinanceApprovalLimit)
+        .where(FinanceApprovalLimit.campus_id == actor.campus_id)
+        .order_by(FinanceApprovalLimit.limit_inr)
+    ).all()
+    return [
+        {
+            "roleCode": r.role_code,
+            "roleLabel": r.role_label or r.role_code,
+            "category": r.category,
+            "limitInr": float(r.limit_inr or 0),
+            "updatedAt": r.updated_at.isoformat() if r.updated_at else None,
+        }
+        for r in rows
+    ]
+
+
 def decide_approval(db: Session, actor: User, payload: dict) -> dict:
     state = fin.get_state(db, actor)
     data = dict(state["data"])
     approvals = list(data.get("approvals") or [])
     approval_id = payload.get("approvalId")
-    decision = (payload.get("decision") or "").lower()
-    if decision not in {"approved", "rejected"}:
-        fail(400, "validation_error", "decision must be approved or rejected.")
+    decision = (payload.get("decision") or "").strip().lower()
+    if decision not in APPROVAL_DECISION_STATUS:
+        fail(400, "validation_error", "decision must be approved, rejected or returned.")
+    remarks = str(payload.get("remarks") or "").strip()
+    if decision in {"rejected", "returned"} and not remarks:
+        fail(400, "validation_error", "A reason is required to reject or return a request.")
     row = next((a for a in approvals if a.get("id") == approval_id), None)
     if row is None:
         fail(404, "not_found", "Approval not found.")
-    row["status"] = "Approved" if decision == "approved" else "Rejected"
-    row["decidedAt"] = _now()
+    current = str(row.get("status") or "Pending").strip().lower()
+    if current != "pending":
+        fail(409, "conflict", f"Request is already {row.get('status')}.")
+    raised_by = str(row.get("raisedBy") or "").strip().lower()
+    if (actor.email and raised_by == actor.email.lower()) or str(row.get("raisedByUserId") or "") == str(actor.id):
+        fail(403, "forbidden", "You cannot decide your own request.")
+
+    role = role_code_for(db, actor)
+    amount = _parse_money(row.get("amount"))
+    category = approval_limit_category(row)
+    limit_value = None
+    if decision == "approved":
+        limit = _approval_limit_for(db, actor, role, category)
+        if limit is None:
+            fail(403, "approval_limit_missing", f"No approval limit is configured for role '{role}'. Nothing was approved.")
+        limit_value = float(limit.limit_inr or 0)
+        if amount > limit_value:
+            fail(
+                403,
+                "approval_limit_exceeded",
+                f"₹{amount:,.2f} is above your approval limit of ₹{limit_value:,.2f} ({category}). Nothing was approved.",
+            )
+
+    decided_at = _now()
+    status = APPROVAL_DECISION_STATUS[decision]
+    row["status"] = status
+    row["decidedAt"] = decided_at
     row["decidedBy"] = actor.email
-    row["remarks"] = payload.get("remarks") or ""
+    row["decidedByRole"] = role
+    row["remarks"] = remarks
+    row["history"] = [
+        *list(row.get("history") or []),
+        {
+            "action": decision,
+            "status": status,
+            "by": actor.email,
+            "role": role,
+            "at": decided_at,
+            "remarks": remarks,
+            "amount": amount,
+            "category": category,
+            "limit": limit_value,
+        },
+    ]
     data["approvals"] = approvals
+    audit = list(data.get("auditLog") or [])
+    audit.insert(
+        0,
+        {
+            "id": f"AUD-{uuid4().hex[:8]}",
+            "performedAt": decided_at,
+            "performedBy": actor.email,
+            "action": f"APPROVAL_{decision.upper()}",
+            "entity": "FinanceApproval",
+            "entityId": row.get("id"),
+            "newValue": status,
+        },
+    )
+    data["auditLog"] = audit
+    write_audit(
+        db,
+        action=f"FINANCE_APPROVAL_{decision.upper()}",
+        entity_type="finance_approval",
+        entity_id=str(row.get("id") or ""),
+        actor_id=actor.id,
+        campus_id=actor.campus_id,
+        details=(
+            f"role={role};amount={amount:.2f};category={category};"
+            f"limit={'' if limit_value is None else f'{limit_value:.2f}'};remarks={remarks[:200]}"
+        ),
+    )
 
     # Approved claims become posted OUT expenditure so Reports / Collections track spend.
     if decision == "approved":

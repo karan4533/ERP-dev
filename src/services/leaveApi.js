@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiLeaveEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiLeaveEnabled } from './apiClient.js'
 
 /** True when the leave API should be used (flag on and a real backend session exists). */
 export const canUseLeaveApi = () => isApiLeaveEnabled() && Boolean(getAccessToken())

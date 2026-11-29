@@ -10,12 +10,16 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 from app.main import app
 from app.services.integrations import payments
+from tests.conftest import reset_sqlite_memory_schema
+from tests.finance_test_helpers import set_finance_approval_limit
 
 
 @pytest.fixture()
 def client(monkeypatch):
     # monkeypatch.setattr restores the setting after each test, so other suites keep razorpay.
     monkeypatch.setattr(settings, "payment_provider", "stub")
+    # Each test seeds APR-1 as pending; a decision left by another test must not leak in.
+    reset_sqlite_memory_schema()
     with TestClient(app) as test_client:
         yield test_client
 
@@ -210,6 +214,7 @@ def test_gateway_intent_and_approval(client):
     )
     assert again.status_code == 200
     assert again.json().get("skipped") is True
+    set_finance_approval_limit("accounthead", 500000)
     decided = client.post(
         "/api/v1/finance/actions/decide-approval",
         headers=headers,

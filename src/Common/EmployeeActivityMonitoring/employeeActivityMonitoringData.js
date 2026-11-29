@@ -374,7 +374,14 @@ export const getHierarchicalActivityMonitoring = ({
             delayedActivities,
             pendingReviewCount,
             approvedReviewCount,
-            needsRevisionCount
+            needsRevisionCount,
+            departmentBreakdown: scoped.reduce((acc, a) => {
+                const row = acc[a.department || 'Unassigned'] || (acc[a.department || 'Unassigned'] = { total: 0, completed: 0, delayed: 0 })
+                row.total += 1
+                if (['Completed', 'Resolved', 'Fully Received', 'Security Cleared Out'].includes(a.statusAfter)) row.completed += 1
+                if (a.delayFlag) row.delayed += 1
+                return acc
+            }, {}),
         },
         departmentBreakdown: Object.entries(deptCounts).map(([department, count]) => ({ department, count })),
         subordinatePerformers: Object.values(employeeMap),

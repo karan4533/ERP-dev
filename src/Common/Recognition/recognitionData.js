@@ -3,6 +3,7 @@
  * Serves Academic (Students & Class-wise recognitions) and Non-Academic (Employees & Department-wise recognitions).
  * Implements role-based visibility, bulk selection, and automated Star of the Year calculations.
  */
+import { canUseOpsApi, listOpsCollectionApi, upsertOpsItemApi } from '../../services/opsApi.js'
 
 export const ACADEMIC_YEARS = ['2025-2026', '2026-2027']
 export const CURRENT_ACADEMIC_YEAR = '2025-2026'
@@ -751,53 +752,84 @@ const SEED_NON_ACADEMIC_SOM = [
 // 4. STORAGE ACCESS & MUTATIONS
 // ==========================================
 
-const ACADEMIC_STORAGE_KEY = 'schoolerp-academic-som-v2'
-const NON_ACADEMIC_STORAGE_KEY = 'schoolerp-nonacademic-som-v2'
-const SOY_STATUS_KEY = 'schoolerp-soy-approval-status-v2'
+/** In-memory copy of the server lists. Seed data is only used when the API is off (unit tests). */
+const recognitionMemory = { ready: false, academic: null, nonAcademic: null }
+export const RECOGNITION_SOM_EVENT = 'schoolerp-recognition-som'
+const SOM_CONFIG = 'som-config'
+
+const recognitionApiMode = () => canUseOpsApi()
+
+const emitRecognition = () => {
+    try {
+        window.dispatchEvent(new CustomEvent(RECOGNITION_SOM_EVENT))
+    } catch {
+        /* ignore */
+    }
+}
+
+const recordsOf = (rows, id) => {
+    const row = (Array.isArray(rows) ? rows : []).find((item) => item && item.id === id)
+    return Array.isArray(row?.records) ? row.records : []
+}
+
+/** Load academic and non-academic nominations from som-config. Does not write the demo seed into PostgreSQL. */
+export async function hydrateRecognitionFromApi() {
+    if (!recognitionApiMode()) {
+        recognitionMemory.academic = SEED_ACADEMIC_SOM
+        recognitionMemory.nonAcademic = SEED_NON_ACADEMIC_SOM
+        recognitionMemory.ready = true
+        emitRecognition()
+        return true
+    }
+    const rows = await listOpsCollectionApi(SOM_CONFIG)
+    recognitionMemory.academic = recordsOf(rows, 'academic-som')
+    recognitionMemory.nonAcademic = recordsOf(rows, 'nonacademic-som')
+    recognitionMemory.ready = true
+    emitRecognition()
+    return true
+}
 
 export const getAcademicSomRecords = () => {
-    try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-            const raw = window.localStorage.getItem(ACADEMIC_STORAGE_KEY)
-            if (raw) return JSON.parse(raw)
-            window.localStorage.setItem(ACADEMIC_STORAGE_KEY, JSON.stringify(SEED_ACADEMIC_SOM))
-        }
-    } catch {
-        /* ignore */
-    }
-    return SEED_ACADEMIC_SOM
+    if (recognitionMemory.ready) return recognitionMemory.academic
+    if (!recognitionApiMode()) return SEED_ACADEMIC_SOM
+    return []
 }
 
-export const saveAcademicSomRecord = (record) => {
-    const list = getAcademicSomRecords()
-    const updated = [record, ...list.filter((r) => r.id !== record.id)]
-    if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(ACADEMIC_STORAGE_KEY, JSON.stringify(updated))
+const saveRecognitionList = async (itemId, field, record) => {
+    if (!recognitionMemory.ready) {
+        if (recognitionApiMode()) await hydrateRecognitionFromApi()
+        else {
+            recognitionMemory.academic = SEED_ACADEMIC_SOM
+            recognitionMemory.nonAcademic = SEED_NON_ACADEMIC_SOM
+            recognitionMemory.ready = true
+        }
     }
-    return updated
+    const current = recognitionMemory[field] || []
+    const updated = [record, ...current.filter((row) => row.id !== record.id)]
+    if (!recognitionApiMode()) {
+        recognitionMemory[field] = updated
+        emitRecognition()
+        return { success: true, records: updated }
+    }
+    try {
+        await upsertOpsItemApi(SOM_CONFIG, itemId, { records: updated })
+        recognitionMemory[field] = updated
+        emitRecognition()
+        return { success: true, records: updated }
+    } catch (error) {
+        return { success: false, message: error?.message || 'The nomination could not be saved.' }
+    }
 }
+
+export const saveAcademicSomRecord = (record) => saveRecognitionList('academic-som', 'academic', record)
 
 export const getNonAcademicSomRecords = () => {
-    try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-            const raw = window.localStorage.getItem(NON_ACADEMIC_STORAGE_KEY)
-            if (raw) return JSON.parse(raw)
-            window.localStorage.setItem(NON_ACADEMIC_STORAGE_KEY, JSON.stringify(SEED_NON_ACADEMIC_SOM))
-        }
-    } catch {
-        /* ignore */
-    }
-    return SEED_NON_ACADEMIC_SOM
+    if (recognitionMemory.ready) return recognitionMemory.nonAcademic
+    if (!recognitionApiMode()) return SEED_NON_ACADEMIC_SOM
+    return []
 }
 
-export const saveNonAcademicSomRecord = (record) => {
-    const list = getNonAcademicSomRecords()
-    const updated = [record, ...list.filter((r) => r.id !== record.id)]
-    if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(NON_ACADEMIC_STORAGE_KEY, JSON.stringify(updated))
-    }
-    return updated
-}
+export const saveNonAcademicSomRecord = (record) => saveRecognitionList('nonacademic-som', 'nonAcademic', record)
 
 // ==========================================
 // 5. STAR OF THE YEAR AUTOMATIC CALCULATIONS

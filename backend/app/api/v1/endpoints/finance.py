@@ -157,6 +157,35 @@ def decide_approval_route(
     return actions.decide_approval(db, user, body)
 
 
+@router.post("/actions/reverse-transaction")
+def reverse_transaction_route(
+    body: dict = Body(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_any("finance.approve", "finance.write")),
+) -> dict:
+    """Reverse a posted money-out entry with contra ledger entries (reason required)."""
+    return actions.reverse_transaction(db, user, body)
+
+
+@router.post("/actions/edit-narration")
+def edit_narration_route(
+    body: dict = Body(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_any("finance.approve", "finance.write")),
+) -> dict:
+    """Change a transaction's narration on the ledger and books; amounts never change."""
+    return actions.edit_narration(db, user, body)
+
+
+@router.get("/approval-limits")
+def approval_limits_route(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_any("finance.approve", "finance.read")),
+) -> list:
+    """Campus per-role caps that decide-approval enforces (read-only)."""
+    return actions.list_approval_limits(db, user)
+
+
 @router.post("/actions/post-transport-enrollment-fee")
 def post_transport_enrollment_fee_route(
     body: dict = Body(...),

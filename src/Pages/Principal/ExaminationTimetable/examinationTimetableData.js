@@ -77,7 +77,6 @@ export const defaultExamTimetableForm = () => ({
     className: '',
     section: '',
     teacherName: '',
-    // Default Published so create submits to Director; use Draft only to keep unpublished.
     status: 'Published',
     startDate: null,
     endDate: null,
@@ -105,10 +104,7 @@ const DEFAULT_EXAM_TIMETABLES = [
     },
 ]
 
-/** Map campus GET /exams row into the Principal timetable list shape. */
 export const mapExamApiToTimetableRecord = (exam) => {
-    // Backend: draft | submitted | approved | denied
-    // UI Status: Draft = not published yet; Published = submitted or approved for use
     const statusRaw = String(exam.status || '').toLowerCase()
     const status = statusRaw === 'draft' || !statusRaw ? 'Draft' : 'Published'
     const approvalStatus =
@@ -141,8 +137,10 @@ export const mapExamApiToTimetableRecord = (exam) => {
 
 export const getExamTimetables = () => {
     try {
-        const stored = localStorage.getItem(STORAGE_KEY)
-        if (stored) return JSON.parse(stored)
+        if (typeof localStorage !== 'undefined') {
+            const stored = localStorage.getItem(STORAGE_KEY)
+            if (stored) return JSON.parse(stored)
+        }
     } catch {
         /* ignore */
     }
@@ -150,7 +148,13 @@ export const getExamTimetables = () => {
 }
 
 export const saveExamTimetables = (records) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(records))
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(records))
+        }
+    } catch {
+        /* ignore */
+    }
 }
 
 export const getExamTimetableById = (id) =>
@@ -171,19 +175,22 @@ export const formatDisplayDate = (value) => {
     return value.toLocaleDateString('en-GB').replace(/\//g, '-')
 }
 
-export const addExamTimetable = (payload) => {
+export const addExamTimetable = (payload = {}) => {
+    const timelines = Array.isArray(payload.timelines)
+        ? payload.timelines.filter((row) => row && row.day && row.subject)
+        : []
     const record = {
         id: payload.examId || generateExamId(),
-        examName: payload.examName,
-        className: payload.className,
-        section: payload.section,
-        teacherName: payload.teacherName,
+        examName: payload.examName || 'Assessment',
+        className: payload.className || '',
+        section: payload.section || '',
+        teacherName: payload.teacherName || '',
         status: payload.status || 'Draft',
         startDate: formatDisplayDate(payload.startDate),
         endDate: formatDisplayDate(payload.endDate),
         createdDate: formatDisplayDate(new Date()),
         approvalStatus: 'Pending',
-        timelines: payload.timelines.filter((row) => row.day && row.subject),
+        timelines,
     }
     saveExamTimetables([record, ...getExamTimetables()])
     return record
@@ -202,7 +209,7 @@ export const updateExamTimetable = (id, payload) => {
         status: payload.status || list[index].status,
         startDate: formatDisplayDate(payload.startDate),
         endDate: formatDisplayDate(payload.endDate),
-        timelines: (payload.timelines || []).filter((row) => row.day && row.subject),
+        timelines: (payload.timelines || []).filter((row) => row && row.day && row.subject),
     }
     const next = [...list]
     next[index] = updated
@@ -210,7 +217,6 @@ export const updateExamTimetable = (id, payload) => {
     return updated
 }
 
-/** Parse stored exam dates (ISO, dd-mm-yyyy, dd/mm/yyyy, or Date) for DatePicker. */
 export const parseExamDate = (value) => {
     if (!value) return null
     if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value
@@ -255,11 +261,12 @@ export const examRecordToForm = (record) => {
 }
 
 export const buildExamGridFromTimelines = (timelines = []) => {
-    const days = [...new Set(timelines.map((row) => row.day).filter(Boolean))]
+    const safeTimelines = Array.isArray(timelines) ? timelines.filter(Boolean) : []
+    const days = [...new Set(safeTimelines.map((row) => row.day).filter(Boolean))]
     const slotMap = new Map()
 
-    timelines.forEach((row) => {
-        if (!row.startTime || !row.endTime) return
+    safeTimelines.forEach((row) => {
+        if (!row || !row.startTime || !row.endTime) return
         const label = `${row.startTime} - ${row.endTime}`
         if (!slotMap.has(label)) {
             slotMap.set(label, {
@@ -272,8 +279,8 @@ export const buildExamGridFromTimelines = (timelines = []) => {
     const timeSlots = [...slotMap.values()]
     const schedule = {}
 
-    timelines.forEach((row) => {
-        if (!row.day || !row.startTime || !row.endTime || !row.subject) return
+    safeTimelines.forEach((row) => {
+        if (!row || !row.day || !row.startTime || !row.endTime || !row.subject) return
         const label = `${row.startTime} - ${row.endTime}`
         if (!schedule[label]) schedule[label] = {}
         schedule[label][row.day] = {

@@ -1,10 +1,10 @@
-import { isApiStudentsEnabled } from '../../services/apiClient'
+import { isApiStudentsEnabled } from '../../services/apiClient.js'
 import {
     getStudentApi,
     listStudentsApi,
     mapStudentDetailFromApi,
     mapStudentListFromApi,
-} from '../../services/studentsApi'
+} from '../../services/studentsApi.js'
 
 const buildStudentName = (admission) =>
     [admission?.firstName, admission?.middleName, admission?.lastName]
@@ -14,18 +14,18 @@ const buildStudentName = (admission) =>
 
 const STORAGE_KEY = 'schoolerp-enrolled-students'
 
-/** In-memory API SoT cache when VITE_USE_API_STUDENTS / admissions API is on. */
 let apiCache = null
 let apiHydratePromise = null
 
 const loadStudents = () => {
-    // API mode: never fall back to stale localStorage (fail closed until hydrate).
     if (isApiStudentsEnabled()) return apiCache || []
     try {
-        const stored = localStorage.getItem(STORAGE_KEY)
-        if (stored) {
-            const parsed = JSON.parse(stored)
-            return Array.isArray(parsed) ? parsed : []
+        if (typeof localStorage !== 'undefined') {
+            const stored = localStorage.getItem(STORAGE_KEY)
+            if (stored) {
+                const parsed = JSON.parse(stored)
+                return Array.isArray(parsed) ? parsed : []
+            }
         }
     } catch {
         /* ignore */
@@ -38,7 +38,13 @@ const saveStudents = (records) => {
         apiCache = records
         return
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(records))
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(records))
+        }
+    } catch {
+        /* ignore */
+    }
 }
 
 export const getAllEnrolledStudents = () => loadStudents()
@@ -59,7 +65,6 @@ export const updateEnrolledStudentRecord = (id, patch) => {
     return true
 }
 
-/** Load campus students from API into the shared enrolled cache. */
 export async function hydrateEnrolledStudentsFromApi() {
     if (!isApiStudentsEnabled()) return getAllEnrolledStudents()
     if (apiHydratePromise) return apiHydratePromise
@@ -79,7 +84,6 @@ export async function hydrateEnrolledStudentsFromApi() {
     return apiHydratePromise
 }
 
-/** Ensure one student detail is in cache (admissionSnapshot for view page). */
 export async function ensureEnrolledStudentDetailFromApi(id) {
     if (!isApiStudentsEnabled()) return getEnrolledStudentById(id)
     const detail = await getStudentApi(id)

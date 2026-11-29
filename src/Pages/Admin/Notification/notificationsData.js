@@ -72,7 +72,6 @@ export const NOTIFICATIONS = [
     },
 ]
 
-// What the server's notification kinds are called on this screen.
 const TYPE_BY_ENTITY = {
     announcement: 'Announcement',
     calendar_event: 'Event',
@@ -98,7 +97,6 @@ const toDmy = (iso) => {
     return `${pad(stamp.getDate())}-${pad(stamp.getMonth() + 1)}-${stamp.getFullYear()}`
 }
 
-/** One notification from `GET /notifications`, in the shape the cards on this screen read. */
 export const mapServerNotification = (row) => ({
     id: row.id,
     type: TYPE_BY_ENTITY[row.entityType] ?? 'General',

@@ -1,10 +1,10 @@
-import { ensureCampusSeed, hydrateCampusKey, usesCampusApiForKey, persistCampusJson } from '../../../services/campusJsonStore'
-import { nextPrefixedId, formatTransportDate, hydrateTransportRows } from '../../TransportManager/transportCampus'
+import { ensureCampusSeed, hydrateCampusKey, usesCampusApiForKey, persistCampusJson } from '../../../services/campusJsonStore.js'
+import { nextPrefixedId, formatTransportDate, hydrateTransportRows } from '../../TransportManager/transportCampus.js'
 import {
     TRANSPORT_APPROVAL_REQUESTS_STORAGE_KEY,
     upsertApprovalRequest,
-} from '../../TransportManager/RequestApprovals/requestApprovalsData'
-import { getDriverDefaultFormValues } from '../driverProfileData'
+} from '../../TransportManager/RequestApprovals/requestApprovalsData.js'
+import { getDriverDefaultFormValues } from '../driverProfileData.js'
 
 export const REQUEST_STATUSES = ['Pending', 'In Progress', 'Completed', 'Rejected']
 export const PRIORITIES = ['High', 'Medium', 'Low']

@@ -1,5 +1,5 @@
-import { liveArray } from '../../../Common/RBAC/liveArray'
-import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus'
+import { liveArray } from '../../../Common/RBAC/liveArray.js'
+import { getTransportRows, hydrateTransportRows, saveTransportRows, nextPrefixedId } from '../transportCampus.js'
 
 export const VEHICLE_CATEGORIES = ['Bus', 'Car']
 
@@ -125,6 +125,54 @@ const DEFAULT_VEHICLES = [
         lastServiceDate: '11-05-2026',
         nextServiceDate: '11-08-2026',
     },
+    {
+        id: 'VEH-1008',
+        vehicleNumber: 'TN-09-SC-3303',
+        vehicleType: 'Scorpio',
+        category: 'Car',
+        capacity: 7,
+        driverName: 'Gopalakrishnan V.',
+        driverContact: '9000013303',
+        conductorName: '—',
+        studentStrength: 5,
+        staffStrength: 1,
+        currentOdometer: 18540,
+        insuranceExpiryDate: '05-04-2027',
+        lastServiceDate: '15-05-2026',
+        nextServiceDate: '15-08-2026',
+    },
+    {
+        id: 'VEH-1009',
+        vehicleNumber: 'TN-09-HC-4404',
+        vehicleType: 'Honda City',
+        category: 'Car',
+        capacity: 5,
+        driverName: 'Raghavan S.',
+        driverContact: '9000014404',
+        conductorName: '—',
+        studentStrength: 0,
+        staffStrength: 2,
+        currentOdometer: 14200,
+        insuranceExpiryDate: '25-06-2027',
+        lastServiceDate: '20-04-2026',
+        nextServiceDate: '20-07-2026',
+    },
+    {
+        id: 'VEH-1010',
+        vehicleNumber: 'TN-09-KA-5505',
+        vehicleType: 'Kia',
+        category: 'Car',
+        capacity: 7,
+        driverName: 'Saravanan M.',
+        driverContact: '9000015505',
+        conductorName: '—',
+        studentStrength: 4,
+        staffStrength: 1,
+        currentOdometer: 9800,
+        insuranceExpiryDate: '14-09-2027',
+        lastServiceDate: '01-06-2026',
+        nextServiceDate: '01-09-2026',
+    },
 ]
 
 export const getVehicleById = (id) => getVehicles().find((vehicle) => vehicle.id === id) ?? null
@@ -176,6 +224,4 @@ export async function deleteVehicle(id) {
     return saveVehicles(next)
 }
 
-/** Prefer getVehicles() after hydrate — empty in API mode via getTransportRows. */
 export const VEHICLES = liveArray(getVehicles)
-

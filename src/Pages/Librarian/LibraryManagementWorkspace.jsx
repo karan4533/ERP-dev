@@ -24,16 +24,8 @@ import {
     Download,
     X
 } from 'lucide-react'
-import {
-    getCatalogBooks,
-    saveCatalogBooks,
-    getIssuedBooks,
-    saveIssuedBooks,
-    REGISTERED_MEMBERS,
-    BORROWING_RULES,
-    issueBookToMember,
-    returnBookIssue
-} from './libraryData'
+import { BORROWING_RULES, issueBookToMember, returnBookIssue } from './libraryData'
+import useLibraryData from './useLibraryData'
 
 const LibraryManagementWorkspace = ({ defaultTab = 'catalog' }) => {
     const [searchParams, setSearchParams] = useSearchParams()
@@ -55,8 +47,16 @@ const LibraryManagementWorkspace = ({ defaultTab = 'catalog' }) => {
     }
 
     // State for Catalog & Circulation
-    const [catalogBooks, setCatalogBooks] = useState(getCatalogBooks())
-    const [issuedBooks, setIssuedBooks] = useState(getIssuedBooks())
+    const {
+        catalog: catalogBooks,
+        issued: issuedBooks,
+        members,
+        loading: libraryLoading,
+        error: libraryError,
+        reload: reloadLibrary,
+    } = useLibraryData()
+    const [submitting, setSubmitting] = useState(false)
+    const [mountedAt] = useState(() => Date.now())
 
     // Feedback notifications
     const [notification, setNotification] = useState(null)
@@ -108,22 +108,25 @@ const LibraryManagementWorkspace = ({ defaultTab = 'catalog' }) => {
     /* =========================================================
        TAB 2: CIRCULATION & ISSUE/RETURN STATE
        ========================================================= */
-    const [selectedMemberId, setSelectedMemberId] = useState(REGISTERED_MEMBERS[0]?.id || '')
-    const [selectedBookId, setSelectedBookId] = useState(catalogBooks[0]?.id || '')
-    const [issueDueDate, setIssueDueDate] = useState(() => {
-        const firstMember = REGISTERED_MEMBERS[0]
-        const isStud = firstMember?.memberType === 'Student' || firstMember?.role === 'Student'
-        const days = isStud ? BORROWING_RULES.Student.loanPeriodDays : BORROWING_RULES.Staff.loanPeriodDays
-        return new Date(Date.now() + days * 86400000)
-    })
+    // Empty until the member / book is chosen; the first loaded member / book is used meanwhile.
+    const [selectedMemberId, setSelectedMemberId] = useState('')
+    const [selectedBookId, setSelectedBookId] = useState('')
+    const [issueDueDateOverride, setIssueDueDateOverride] = useState(null)
 
     const [circulationSearch, setCirculationSearch] = useState('')
     const [circulationStatusFilter, setCirculationStatusFilter] = useState('All')
 
     // Selected member calculation & borrowing limit enforcement
     const selectedMember = useMemo(() => {
-        return REGISTERED_MEMBERS.find((m) => m.id === selectedMemberId) || REGISTERED_MEMBERS[0]
-    }, [selectedMemberId])
+        return members.find((m) => m.id === selectedMemberId) || members[0]
+    }, [members, selectedMemberId])
+
+    const issueDueDate = useMemo(() => {
+        if (issueDueDateOverride) return issueDueDateOverride
+        const isStud = selectedMember?.memberType === 'Student' || selectedMember?.role === 'Student'
+        const days = isStud ? BORROWING_RULES.Student.loanPeriodDays : BORROWING_RULES.Staff.loanPeriodDays
+        return new Date(mountedAt + days * 86400000)
+    }, [issueDueDateOverride, selectedMember, mountedAt])
 
     const isStudentBorrower = selectedMember?.memberType === 'Student' || selectedMember?.role === 'Student'
     const allowedLimit = isStudentBorrower ? BORROWING_RULES.Student.maxBooks : BORROWING_RULES.Staff.maxBooks
@@ -147,15 +150,23 @@ const LibraryManagementWorkspace = ({ defaultTab = 'catalog' }) => {
     // Handle member selection change & adjust due date
     const handleMemberSelect = (memberId) => {
         setSelectedMemberId(memberId)
-        const mem = REGISTERED_MEMBERS.find((m) => m.id === memberId)
-        const isStud = mem?.memberType === 'Student' || mem?.role === 'Student'
-        const loanDays = isStud ? BORROWING_RULES.Student.loanPeriodDays : BORROWING_RULES.Staff.loanPeriodDays
-        setIssueDueDate(new Date(Date.now() + loanDays * 86400000))
+        setIssueDueDateOverride(null)
     }
 
     // Trigger Issue Book
-    const handleIssueBookSubmit = (e) => {
+    const handleIssueBookSubmit = async (e) => {
         e.preventDefault()
+        if (submitting) return
+
+        if (!selectedMember || !selectedBook) {
+            setNotification({
+                type: 'error',
+                message: !selectedMember
+                    ? 'No library members are registered yet. Add a member first.'
+                    : 'The catalogue is empty. Add a book first.',
+            })
+            return
+        }
 
         if (isMemberLimitReached) {
             setNotification({
@@ -173,42 +184,36 @@ const LibraryManagementWorkspace = ({ defaultTab = 'catalog' }) => {
             return
         }
 
-        const res = issueBookToMember({
+        setSubmitting(true)
+        const res = await issueBookToMember({
             bookId: selectedBook.id,
             memberId: selectedMember.id,
             returnDate: issueDueDate.toLocaleDateString('en-GB')
         })
 
-        if (res.success) {
-            setCatalogBooks(getCatalogBooks())
-            setIssuedBooks(getIssuedBooks())
-            setNotification({
-                type: 'success',
-                message: res.message
-            })
-        } else {
-            setNotification({
-                type: 'error',
-                message: res.message
-            })
-        }
+        if (res.success) await reloadLibrary()
+        setSubmitting(false)
+        setNotification({
+            type: res.success ? 'success' : 'error',
+            message: res.message
+        })
     }
 
     // Trigger Return Book
-    const handleReturnBook = (issueId) => {
-        const res = returnBookIssue({
+    const handleReturnBook = async (issueId) => {
+        if (submitting) return
+        setSubmitting(true)
+        const res = await returnBookIssue({
             issueId,
             returnComment: 'Returned in good condition'
         })
 
-        if (res.success) {
-            setCatalogBooks(getCatalogBooks())
-            setIssuedBooks(getIssuedBooks())
-            setNotification({
-                type: 'success',
-                message: res.message
-            })
-        }
+        if (res.success) await reloadLibrary()
+        setSubmitting(false)
+        setNotification({
+            type: res.success ? 'success' : 'error',
+            message: res.message
+        })
     }
 
     // Quick Issue from Catalog Tab
@@ -241,7 +246,7 @@ const LibraryManagementWorkspace = ({ defaultTab = 'catalog' }) => {
     const totalActiveLoans = issuedBooks.filter((i) => i.status !== 'Returned').length
     const totalFinesCollected = issuedBooks
         .filter((i) => i.status === 'Returned' && i.lateFee > 0)
-        .reduce((acc, curr) => acc + (Number(curr.lateFee) || 0), 120) // include baseline collection
+        .reduce((acc, curr) => acc + (Number(curr.lateFee) || 0), 0)
 
     return (
         <div className="space-y-6 pb-12">
@@ -329,6 +334,18 @@ const LibraryManagementWorkspace = ({ defaultTab = 'catalog' }) => {
                     </button>
                 </div>
             </div>
+
+            {libraryLoading && (
+                <div role="status" className="p-4 rounded-xl text-xs border bg-slate-50 text-slate-700 border-slate-200">
+                    Loading the library from the server…
+                </div>
+            )}
+            {libraryError && (
+                <div role="alert" className="p-4 rounded-xl text-xs flex items-center justify-between border bg-rose-50 text-rose-800 border-rose-200">
+                    <span className="font-medium">{libraryError}</span>
+                    <button type="button" onClick={reloadLibrary} className="font-bold underline">Retry</button>
+                </div>
+            )}
 
             {/* Notification Banner */}
             {notification && (
@@ -593,11 +610,12 @@ const LibraryManagementWorkspace = ({ defaultTab = 'catalog' }) => {
                                         Select Borrower / Member *
                                     </label>
                                     <select
-                                        value={selectedMemberId}
+                                        value={selectedMember?.id || ''}
                                         onChange={(e) => handleMemberSelect(e.target.value)}
                                         className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white focus:outline-hidden focus:border-[#515DEF]"
                                     >
-                                        {REGISTERED_MEMBERS.map((m) => (
+                                        {members.length === 0 && <option value="">No members registered yet</option>}
+                                        {members.map((m) => (
                                             <option key={m.id} value={m.id}>
                                                 {m.name} ({m.memberType || m.role}) — {m.admissionNumber}
                                             </option>
@@ -627,10 +645,11 @@ const LibraryManagementWorkspace = ({ defaultTab = 'catalog' }) => {
                                         Select Book to Issue *
                                     </label>
                                     <select
-                                        value={selectedBookId}
+                                        value={selectedBook?.id || ''}
                                         onChange={(e) => setSelectedBookId(e.target.value)}
                                         className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white focus:outline-hidden focus:border-[#515DEF]"
                                     >
+                                        {catalogBooks.length === 0 && <option value="">The catalogue is empty</option>}
                                         {catalogBooks.map((b) => (
                                             <option key={b.id} value={b.id} disabled={b.availableCopies <= 0}>
                                                 {b.title} — {b.availableCopies} available ({b.shelf || 'Shelf'})
@@ -657,7 +676,7 @@ const LibraryManagementWorkspace = ({ defaultTab = 'catalog' }) => {
                                     <div className="relative">
                                         <DatePicker
                                             selected={issueDueDate}
-                                            onChange={(date) => setIssueDueDate(date)}
+                                            onChange={(date) => setIssueDueDateOverride(date)}
                                             dateFormat="dd-MM-yyyy"
                                             className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white focus:outline-hidden focus:border-[#515DEF]"
                                         />

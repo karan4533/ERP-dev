@@ -139,10 +139,6 @@ export const calculateFeeStatus = ({
     return FEE_INSTALLMENT_STATUSES.UNPAID
 }
 
-/**
- * Share of a flat yearly concession for one instalment: split across the fee's instalments in
- * proportion to their amounts, in whole rupees, leftover on the earliest instalment.
- */
 const flatConcessionShare = (amount, installment, group) => {
     const rows = [...(group?.length ? group : [installment])]
         .sort((a, b) => (Number(a.scheduleIndex) || 0) - (Number(b.scheduleIndex) || 0)
@@ -156,10 +152,6 @@ const flatConcessionShare = (amount, installment, group) => {
     return Math.min(shares[index === -1 ? 0 : index], Number(installment.feeAmount) || 0)
 }
 
-/**
- * @param group the student's instalments for the same fee category and academic year; a flat
- *   concession is a yearly amount and is spread across them.
- */
 export const resolveConcessionAmount = (installment, concessions = [], group = null) => {
     const match = concessions.find((item) => (
         item.studentId === installment.studentId
@@ -184,7 +176,6 @@ export const hydrateInstallment = (installment, { fineRule, asOfDate, paymentDat
         || statusHint === FEE_INSTALLMENT_STATUSES.CANCELLED
         || (Number(installment.balanceAmount) === 0 && Number(installment.paidAmount) > 0)
 
-    // Settled rows keep stored fine — do not re-accrue late fee against "today".
     const fineAmount = alreadySettled || installment.fineWaived
         ? Number(installment.fineAmount) || 0
         : calculateLateFee({
@@ -209,11 +200,9 @@ export const hydrateInstallment = (installment, { fineRule, asOfDate, paymentDat
             concessionAmount: installment.concessionAmount,
             fineAmount,
         })
-    // Cap display paid at net so double-charges don't inflate summary "Paid".
     const recordedPaid = Number(installment.paidAmount) || 0
     const paidAmount = Math.min(recordedPaid, netAmount || recordedPaid)
     const balanceAmount = calculateFeeBalance({ netAmount, paidAmount })
-    // Zero balance always settles — never leave PARTIALLY_PAID with ₹0 due.
     const settledNow = alreadySettled || balanceAmount <= 0
     const status = calculateFeeStatus({
         paidAmount,
@@ -252,7 +241,6 @@ export const summarizeStudentFees = (installments) => {
     const totalConcession = installments.reduce((sum, row) => sum + (Number(row.concessionAmount) || 0), 0)
     const totalFine = installments.reduce((sum, row) => sum + (Number(row.fineAmount) || 0), 0)
     const netPayable = installments.reduce((sum, row) => sum + (Number(row.netAmount) || 0), 0)
-    // Applied to dues only (capped). Double payments stay visible via overpaid.
     const paid = installments.reduce((sum, row) => {
         const net = Number(row.netAmount) || 0
         const recorded = Number(row.recordedPaid ?? row.paidAmount) || 0

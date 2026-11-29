@@ -15,6 +15,7 @@ import {
 import { findActiveParentByEmail } from '../Common/ParentAccounts/parentAccountsData'
 import { ROLES } from '../constants/roles'
 import { deviceLabel, logActivity } from '../Common/demoDomain/activityLog'
+import { findUserByIdentifier, ENTERPRISE_USER_DIRECTORY } from '../Pages/Authentication/enterpriseUserDirectory'
 import {
     SESSION_EXPIRED_EVENT,
     clearAccessToken,
@@ -33,69 +34,18 @@ import { clearEmployeeDocumentsMemory } from '../Pages/Admin/Documents/EmployeeD
 import { clearStudentDocumentsMemory } from '../Pages/Admin/Documents/StudentDocuments/studentDocumentsData'
 import { ensureClassCatalogHydrated } from '../services/classDetailsApi'
 
-export { ROLES }
-
-const SUPER_ADMIN_EMAILS = [
-    'superadmin@qmis.edu',
-    'superadmin@school.com',
-    'superadmin2@school.com',
-    'superadminerp@gmail.com',
-]
-
-/**
- * Offline demo password. Supplied only through the (git-ignored) VITE_DEMO_PASSWORD of a
- * development build with VITE_ENABLE_DEMO_LOGINS=true; never stored in source.
- */
-const demoPassword = () => String(import.meta.env.VITE_DEMO_PASSWORD || '')
-
-/** Profile emails used to pre-fill the sign-in form and label menus. These are not credentials. */
-export const FAKE_CREDENTIALS = {
-    [ROLES.SUPER_ADMIN]: { email: 'superadmin@qmis.edu' },
-    [ROLES.ADMIN]: { email: 'admin@qmis.edu' },
-    [ROLES.STUDENT]: { email: 'student@qmis.edu' },
-    [ROLES.PARENT]: { email: 'parent@qmis.edu' },
-    [ROLES.LIBRARIAN]: { email: 'librarian@qmis.edu' },
-    [ROLES.PRM]: { email: 'prm@qmis.edu' },
-    [ROLES.PRO]: { email: 'pro@qmis.edu' },
-    [ROLES.GATEKEEPER]: { email: 'gatekeeper@qmis.edu' },
-    [ROLES.GATEKEEPER_MANAGER]: { email: 'gatekeepermanager@qmis.edu' },
-    [ROLES.DIRECTOR]: { email: 'director@qmis.edu' },
-    [ROLES.PRINCIPAL]: { email: 'principal@qmis.edu' },
-    [ROLES.CANTEEN_MANAGER]: { email: 'canteenmanager@qmis.edu' },
-    [ROLES.IT_SUPPORT_MANAGER]: { email: 'itsupportmanager@qmis.edu' },
-    [ROLES.STATIONERY_STORE_MANAGER]: { email: 'stationerystoremanager@qmis.edu' },
-    [ROLES.HOUSEKEEPING_MANAGER]: { email: 'housekeepingmanager@qmis.edu' },
-    [ROLES.MAINTENANCE_MANAGER]: { email: 'maintenancemanager@qmis.edu' },
-    [ROLES.TRANSPORT_MANAGER]: { email: 'transportmanager@qmis.edu' },
-    [ROLES.TEACHER]: { email: 'teacher@qmis.edu' },
-    [ROLES.COORDINATOR]: { email: 'coordinator@qmis.edu' },
-    [ROLES.JOINT_DIRECTOR]: { email: 'jointdirector@qmis.edu' },
-    [ROLES.JOINT_DIRECTOR_ASSISTANT]: { email: 'jointdirectorassistant@qmis.edu' },
-    [ROLES.JOINT_DIRECTOR_AUDIT]: { email: 'jointdirectoraudit@qmis.edu' },
-    [ROLES.PROCESS_AUDITOR]: { email: 'processauditor@qmis.edu' },
-    [ROLES.QUALITY_AUDITOR]: { email: 'qualityauditor@qmis.edu' },
-    [ROLES.HR]: { email: 'hr@qmis.edu' },
-    [ROLES.ACCOUNT_HEAD]: { email: 'accounthead@qmis.edu' },
-    [ROLES.FINANCE_MANAGER]: { email: 'financemanager@qmis.edu' },
-    [ROLES.ACCOUNT_ASSISTANT]: { email: 'accountassistant@qmis.edu' },
-    [ROLES.FINANCE_ASSISTANT]: { email: 'finance.assistant@qmis.edu' },
-    [ROLES.DRIVER]: { email: 'driver@qmis.edu' },
-    [ROLES.FILE_ROOM]: { email: 'fileroom@qmis.edu' },
-    [ROLES.CCTV]: { email: 'cctv@qmis.edu' },
-}
-
-export const ROLE_HOME_PATHS = {
+export const ROLE_HOME_PATHS = Object.freeze({
     [ROLES.SUPER_ADMIN]: '/super-admin/dashboard',
-    [ROLES.ADMIN]: '/admin/front-office/admission-list',
-    [ROLES.STUDENT]: '/student/class/online-class',
+    [ROLES.ADMIN]: '/admin/dashboard',
+    [ROLES.STUDENT]: '/student/dashboard',
     [ROLES.PARENT]: '/parent/select-child',
-    [ROLES.LIBRARIAN]: '/librarian/book-management/book-list',
+    [ROLES.LIBRARIAN]: '/librarian/dashboard',
     [ROLES.PRM]: '/front-office/dashboard',
-    [ROLES.PRO]: '/pro/dashboard',
     [ROLES.GATEKEEPER]: '/gate-keeper/dashboard',
     [ROLES.GATEKEEPER_MANAGER]: '/gatekeeper-manager/assign-duty-list',
-    [ROLES.DIRECTOR]: '/director/broadcast',
-    [ROLES.PRINCIPAL]: '/principal/task-management',
+    [ROLES.DIRECTOR]: '/director/dashboard',
+    [ROLES.MANAGING_DIRECTOR]: '/director/dashboard',
+    [ROLES.PRINCIPAL]: '/principal/dashboard',
     [ROLES.CANTEEN_MANAGER]: '/canteen-manager/dashboard',
     [ROLES.IT_SUPPORT_MANAGER]: '/it-support-manager/dashboard',
     [ROLES.STATIONERY_STORE_MANAGER]: '/stationery-store-manager/dashboard',
@@ -114,24 +64,93 @@ export const ROLE_HOME_PATHS = {
     [ROLES.FINANCE_MANAGER]: '/account-head/dashboard',
     [ROLES.ACCOUNT_ASSISTANT]: '/account-head/dashboard',
     [ROLES.FINANCE_ASSISTANT]: '/account-head/dashboard',
-    [ROLES.DRIVER]: '/driver/vehicle-management/vehicle-details',
+    [ROLES.DRIVER]: '/driver/dashboard',
+    [ROLES.PRO]: '/pro/dashboard',
     [ROLES.FILE_ROOM]: '/file-room/dashboard',
-    [ROLES.CCTV]: '/cctv-room/dashboard',
-}
+    [ROLES.CCTV]: '/cctv/dashboard',
+    [ROLES.HOSTEL_WARDEN]: '/hostel-warden/dashboard',
+})
+
+export const ROLE_PREFIX = Object.freeze({
+    [ROLES.SUPER_ADMIN]: '/super-admin',
+    [ROLES.ADMIN]: '/admin',
+    [ROLES.STUDENT]: '/student',
+    [ROLES.PARENT]: '/parent',
+    [ROLES.LIBRARIAN]: '/librarian',
+    [ROLES.PRM]: '/front-office',
+    [ROLES.GATEKEEPER]: '/gate-keeper',
+    [ROLES.GATEKEEPER_MANAGER]: '/gatekeeper-manager',
+    [ROLES.DIRECTOR]: '/director',
+    [ROLES.MANAGING_DIRECTOR]: '/director',
+    [ROLES.PRINCIPAL]: '/principal',
+    [ROLES.CANTEEN_MANAGER]: '/canteen-manager',
+    [ROLES.IT_SUPPORT_MANAGER]: '/it-support-manager',
+    [ROLES.STATIONERY_STORE_MANAGER]: '/stationery-store-manager',
+    [ROLES.HOUSEKEEPING_MANAGER]: '/housekeeping-manager',
+    [ROLES.MAINTENANCE_MANAGER]: '/maintenance-manager',
+    [ROLES.TRANSPORT_MANAGER]: '/transport-manager',
+    [ROLES.TEACHER]: '/teacher',
+    [ROLES.COORDINATOR]: '/coordinator',
+    [ROLES.JOINT_DIRECTOR]: '/joint-director',
+    [ROLES.JOINT_DIRECTOR_ASSISTANT]: '/joint-director-assistant',
+    [ROLES.JOINT_DIRECTOR_AUDIT]: '/joint-director-audit',
+    [ROLES.PROCESS_AUDITOR]: '/process-auditor',
+    [ROLES.QUALITY_AUDITOR]: '/quality-auditor',
+    [ROLES.HR]: '/hr',
+    [ROLES.ACCOUNT_HEAD]: '/account-head',
+    [ROLES.FINANCE_MANAGER]: '/account-head',
+    [ROLES.ACCOUNT_ASSISTANT]: '/account-head',
+    [ROLES.FINANCE_ASSISTANT]: '/account-head',
+    [ROLES.DRIVER]: '/driver',
+    [ROLES.PRO]: '/pro',
+    [ROLES.FILE_ROOM]: '/file-room',
+    [ROLES.CCTV]: '/cctv',
+    [ROLES.HOSTEL_WARDEN]: '/hostel-warden',
+})
+
+export { ROLES }
+
+export const FAKE_CREDENTIALS = Object.fromEntries(
+    ENTERPRISE_USER_DIRECTORY.map((entry) => [
+        entry.role,
+        { email: entry.apiEmail || entry.email, id: entry.id },
+    ])
+)
 
 const STORAGE_KEY = 'schoolerp_auth'
-
+const PERSISTENT_STORAGE_KEY = 'schoolerp_auth_persistent'
 const CREATABLE_LOGIN_ROLES = new Set(CREATABLE_ROLES)
+
+const SUPER_ADMIN_EMAILS = [
+    'superadmin@qmis.edu',
+    'superadmin@school.com',
+    'superadmin2@school.com',
+    'superadminerp@gmail.com',
+]
+
+const demoPassword = () => String(import.meta.env.VITE_DEMO_PASSWORD || '')
+
+const emptyAuthState = () => ({
+    isAuthenticated: false,
+    role: null,
+    email: null,
+    name: null,
+    employeeId: null,
+    department: null,
+    designation: null,
+    user: null,
+    mustChangePassword: false,
+})
 
 const readStoredAuth = () => {
     try {
-        const raw = sessionStorage.getItem(STORAGE_KEY)
-        if (!raw) return { isAuthenticated: false, role: null, email: null, name: null, mustChangePassword: false }
+        const raw = sessionStorage.getItem(STORAGE_KEY) || localStorage.getItem(PERSISTENT_STORAGE_KEY)
+        if (!raw) return emptyAuthState()
         const parsed = JSON.parse(raw)
-        // With API auth the signed-in state is only valid together with a real access token.
         if (isApiAuthEnabled() && !getAccessToken()) {
             sessionStorage.removeItem(STORAGE_KEY)
-            return { isAuthenticated: false, role: null, email: null, name: null, mustChangePassword: false }
+            localStorage.removeItem(PERSISTENT_STORAGE_KEY)
+            return emptyAuthState()
         }
         if (parsed?.isAuthenticated && parsed?.role) {
             const role = parsed.role === 'vandriver' ? ROLES.DRIVER : parsed.role
@@ -140,46 +159,49 @@ const readStoredAuth = () => {
                 role,
                 email: parsed.email || null,
                 name: parsed.name || null,
+                employeeId: parsed.employeeId || null,
+                department: parsed.department || null,
+                designation: parsed.designation || null,
+                user: parsed.user || null,
                 mustChangePassword: Boolean(parsed.mustChangePassword),
             }
         }
     } catch {
         // ignore invalid storage
     }
-    return { isAuthenticated: false, role: null, email: null, name: null, mustChangePassword: false }
+    return emptyAuthState()
 }
 
 const AuthContext = createContext(null)
 
 export const AuthProvider = ({ children }) => {
-    const stored = readStoredAuth()
+    const [stored] = useState(readStoredAuth)
     const [isAuthenticated, setIsAuthenticated] = useState(stored.isAuthenticated)
     const [role, setRole] = useState(stored.role)
     const [email, setEmail] = useState(stored.email)
     const [name, setName] = useState(stored.name)
+    const [employeeId, setEmployeeId] = useState(stored.employeeId)
+    const [department, setDepartment] = useState(stored.department)
+    const [designation, setDesignation] = useState(stored.designation)
+    const [user, setUser] = useState(stored.user)
     const [mustChangePassword, setMustChangePassword] = useState(Boolean(stored.mustChangePassword))
     const [pendingRole, setPendingRole] = useState(null)
+    const [isSessionReady, setIsSessionReady] = useState(false)
 
-    useEffect(() => {
-        if (stored.isAuthenticated && stored.email && CREATABLE_LOGIN_ROLES.has(stored.role)) {
-            const existing = getCreatedUserByEmail(stored.email)
-            if (existing && existing.status === 'Active') {
-                setActiveCreatedUserSession(existing)
-            }
-        }
-    }, [])
-
-    // End the session locally (no API call) when the server rejects the token or the stored
-    // session claims a role the token does not back.
     const endLocalSession = useCallback(() => {
         clearAccessToken()
         sessionStorage.removeItem(STORAGE_KEY)
+        localStorage.removeItem(PERSISTENT_STORAGE_KEY)
         clearActiveAdminSession()
         clearActiveCreatedUserSession()
         setIsAuthenticated(false)
         setRole(null)
         setEmail(null)
         setName(null)
+        setEmployeeId(null)
+        setDepartment(null)
+        setDesignation(null)
+        setUser(null)
         setMustChangePassword(false)
         setPendingRole(null)
     }, [])
@@ -190,11 +212,17 @@ export const AuthProvider = ({ children }) => {
         return () => window.removeEventListener(SESSION_EXPIRED_EVENT, endLocalSession)
     }, [endLocalSession])
 
-    // On load, never trust the role kept in sessionStorage by itself: confirm it with the server
-    // using the real token, so editing storage cannot grant a role in the UI.
     useEffect(() => {
-        if (!isApiAuthEnabled() || !stored.isAuthenticated) return undefined
-        if (!getAccessToken()) return undefined // readStoredAuth already treated this as signed out
+        if (stored.isAuthenticated && stored.email && CREATABLE_LOGIN_ROLES.has(stored.role)) {
+            const existing = getCreatedUserByEmail(stored.email)
+            if (existing && existing.status === 'Active') {
+                setActiveCreatedUserSession(existing)
+            }
+        }
+        if (!isApiAuthEnabled() || !stored.isAuthenticated || !getAccessToken()) {
+            setIsSessionReady(true)
+            return undefined
+        }
         let cancelled = false
         apiMe()
             .then((me) => {
@@ -203,15 +231,16 @@ export const AuthProvider = ({ children }) => {
                 const sameEmail = String(me?.email || '').toLowerCase() === String(stored.email || '').toLowerCase()
                 if (!sameRole || !sameEmail) {
                     endLocalSession()
+                    setIsSessionReady(true)
                     return
                 }
                 setMustChangePassword(Boolean(me.must_change_password))
-                // Warm Class Details for Principal/Coordinator/Teacher section dropdowns.
                 ensureClassCatalogHydrated()
+                setIsSessionReady(true)
             })
             .catch((error) => {
-                // 401 already ends the session via SESSION_EXPIRED_EVENT; keep the session on network errors.
                 if (!cancelled && error?.status === 401) endLocalSession()
+                if (!cancelled) setIsSessionReady(true)
             })
         return () => {
             cancelled = true
@@ -219,29 +248,69 @@ export const AuthProvider = ({ children }) => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
-    const persistAuth = useCallback((nextRole, nextEmail = null, nextName = null, nextMustChange = false) => {
-        sessionStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify({
-                isAuthenticated: true,
-                role: nextRole,
-                email: nextEmail,
-                name: nextName,
-                mustChangePassword: Boolean(nextMustChange),
-            })
-        )
+    const persistAuth = useCallback((sessionPayload, rememberMe = false) => {
+        const serialized = JSON.stringify(sessionPayload)
+        sessionStorage.setItem(STORAGE_KEY, serialized)
+        if (rememberMe) {
+            localStorage.setItem(PERSISTENT_STORAGE_KEY, serialized)
+        } else {
+            localStorage.removeItem(PERSISTENT_STORAGE_KEY)
+        }
     }, [])
 
-    const establishSession = useCallback((expectedRole, normalizedEmail, sessionName, createdUser, createdAdmin, nextMustChange = false) => {
+    const establishSession = useCallback((
+        expectedRole,
+        normalizedEmail,
+        sessionName,
+        createdUser,
+        createdAdmin,
+        nextMustChange = false,
+        profileMeta = null,
+        rememberMe = false,
+    ) => {
+        const directoryMatch = profileMeta || findUserByIdentifier(normalizedEmail)
+        const resolvedName = sessionName || directoryMatch?.name || normalizedEmail
+        const resolvedEmpId = directoryMatch?.employeeId || directoryMatch?.id || null
+        const resolvedDept = directoryMatch?.department || null
+        const resolvedDesig = directoryMatch?.designation || directoryMatch?.roleLabel || null
+        const resolvedUser = {
+            ...(directoryMatch || {}),
+            email: normalizedEmail,
+            name: resolvedName,
+            role: expectedRole,
+            roleLabel: directoryMatch?.roleLabel || resolvedDesig || expectedRole,
+            employeeId: resolvedEmpId,
+            department: resolvedDept,
+            designation: resolvedDesig,
+        }
+
+        const sessionPayload = {
+            isAuthenticated: true,
+            role: expectedRole,
+            email: normalizedEmail,
+            name: resolvedName,
+            employeeId: resolvedEmpId,
+            department: resolvedDept,
+            designation: resolvedDesig,
+            user: resolvedUser,
+            mustChangePassword: Boolean(nextMustChange),
+        }
+
         setIsAuthenticated(true)
         setRole(expectedRole)
         setEmail(normalizedEmail)
-        setName(sessionName)
+        setName(resolvedName)
+        setEmployeeId(resolvedEmpId)
+        setDepartment(resolvedDept)
+        setDesignation(resolvedDesig)
+        setUser(resolvedUser)
         setMustChangePassword(Boolean(nextMustChange))
         setPendingRole(null)
-        persistAuth(expectedRole, normalizedEmail, sessionName, nextMustChange)
+
+        persistAuth(sessionPayload, rememberMe)
+
         logActivity({
-            actor: sessionName || normalizedEmail,
+            actor: resolvedName || normalizedEmail,
             role: expectedRole,
             action: 'LOGIN',
             module: 'Authentication',
@@ -252,8 +321,6 @@ export const AuthProvider = ({ children }) => {
         clearActiveCreatedUserSession()
 
         if (expectedRole === ROLES.ADMIN) {
-            // ASA-03: with API auth, do not apply Super Admin checkbox previews as access control.
-            // Local sessionStorage module filters are not an authorization boundary.
             if (isApiAuthEnabled()) {
                 clearActiveAdminSession()
             } else {
@@ -275,29 +342,40 @@ export const AuthProvider = ({ children }) => {
             ensureClassCatalogHydrated()
         }
 
-        return { success: true, role: expectedRole, mustChangePassword: Boolean(nextMustChange) }
+        return {
+            success: true,
+            user: resolvedUser,
+            role: expectedRole,
+            mustChangePassword: Boolean(nextMustChange),
+            homePath: ROLE_HOME_PATHS[expectedRole] ?? '/dashboard',
+        }
     }, [persistAuth])
 
-    // Only reachable in offline demo mode (see isDemoLoginEnabled); never when the API is the source of truth.
     const passwordMatches = (storedPassword, enteredPassword) => {
-        const stored = String(storedPassword || '').trim()
-        if (stored) return stored === enteredPassword
+        const storedSecret = String(storedPassword || '').trim()
+        if (storedSecret) return storedSecret === enteredPassword
         const shared = demoPassword()
         return Boolean(shared) && enteredPassword === shared
     }
 
     const resolveAccount = (normalizedEmail) => {
+        const directoryUser = findUserByIdentifier(normalizedEmail)
+        if (directoryUser) {
+            return {
+                role: directoryUser.role,
+                sessionName: directoryUser.name || null,
+                profileMeta: directoryUser,
+            }
+        }
         if (SUPER_ADMIN_EMAILS.includes(normalizedEmail)) {
             return { role: ROLES.SUPER_ADMIN, sessionName: null }
         }
-
         const seededRole = Object.entries(FAKE_CREDENTIALS).find(
             ([, creds]) => creds.email.toLowerCase() === normalizedEmail
         )?.[0]
         if (seededRole) {
             return { role: seededRole, sessionName: null }
         }
-
         const createdAdmin = findActiveAdminByEmail(normalizedEmail)
         if (createdAdmin) {
             return {
@@ -307,7 +385,6 @@ export const AuthProvider = ({ children }) => {
                 storedPassword: createdAdmin.password,
             }
         }
-
         const createdUser = findActiveCreatedUserByEmail(normalizedEmail)
         if (createdUser) {
             return {
@@ -317,7 +394,6 @@ export const AuthProvider = ({ children }) => {
                 storedPassword: createdUser.password,
             }
         }
-
         const registeredParent = findActiveParentByEmail(normalizedEmail)
         if (registeredParent) {
             return {
@@ -326,17 +402,26 @@ export const AuthProvider = ({ children }) => {
                 storedPassword: registeredParent.password,
             }
         }
-
         return null
     }
 
-    const loginWithCredentials = useCallback(async (emailInput, password) => {
-        const normalizedEmail = String(emailInput || '').trim().toLowerCase()
-        const enteredPassword = String(password || '')
+    const loginWithCredentials = useCallback(async (identifierInput, enteredPassword, rememberMe = false) => {
+        const rawIdentifier = String(identifierInput || '').trim()
+        const passwordText = String(enteredPassword || '')
 
-        if (!normalizedEmail || !enteredPassword) {
-            return { success: false, message: 'Enter your email and password.' }
+        if (!rawIdentifier) {
+            return { success: false, message: 'Please enter your Email Address or Employee ID.' }
         }
+        if (!passwordText) {
+            return { success: false, message: 'Please enter your password.' }
+        }
+
+        const directoryMatch = findUserByIdentifier(rawIdentifier)
+        const normalizedEmail = (
+            rawIdentifier.includes('@')
+                ? rawIdentifier
+                : directoryMatch?.apiEmail || directoryMatch?.email || rawIdentifier
+        ).toLowerCase()
 
         if (isApiAuthEnabled()) {
             try {
@@ -354,10 +439,10 @@ export const AuthProvider = ({ children }) => {
                     null,
                     null,
                     Boolean(data?.must_change_password),
+                    directoryMatch,
+                    rememberMe,
                 )
             } catch (error) {
-                // The API is authoritative. No local fallback: a wrong password, a lockout or an
-                // unreachable server must never produce a signed-in session.
                 clearAccessToken()
                 return {
                     success: false,
@@ -371,7 +456,7 @@ export const AuthProvider = ({ children }) => {
         }
 
         const account = resolveAccount(normalizedEmail)
-        if (!account || !passwordMatches(account.storedPassword, enteredPassword)) {
+        if (!account || !passwordMatches(account.storedPassword, passwordText)) {
             return { success: false, message: 'Invalid email or password.' }
         }
 
@@ -380,23 +465,27 @@ export const AuthProvider = ({ children }) => {
             normalizedEmail,
             account.sessionName,
             account.createdUser,
-            account.createdAdmin
+            account.createdAdmin,
+            false,
+            account.profileMeta,
+            rememberMe,
         )
     }, [establishSession])
 
     const logout = useCallback(async () => {
-        logActivity({ actor: email || 'Demo User', role, action: 'LOGOUT', module: 'Authentication' })
+        logActivity({ actor: email || 'Enterprise User', role, action: 'LOGOUT', module: 'Authentication' })
         if (isApiAuthEnabled()) {
             await apiLogout()
         } else {
             clearAccessToken()
         }
         sessionStorage.removeItem(STORAGE_KEY)
-        clearLeaveRequestMemory() // server-sourced leave requests and escalations are held in memory; drop them with the session
+        localStorage.removeItem(PERSISTENT_STORAGE_KEY)
+        clearLeaveRequestMemory()
         clearEscalationMemory()
-        clearStudentDocumentsMemory() // uploaded-document lists are server data too
+        clearStudentDocumentsMemory()
         clearEmployeeDocumentsMemory()
-        clearAnnouncementsMemory() // announcements, replies and acknowledgements are server data too
+        clearAnnouncementsMemory()
         clearCalendarMemory()
         clearActivitiesMemory()
         clearTcRequestMemory()
@@ -406,6 +495,10 @@ export const AuthProvider = ({ children }) => {
         setRole(null)
         setEmail(null)
         setName(null)
+        setEmployeeId(null)
+        setDepartment(null)
+        setDesignation(null)
+        setUser(null)
         setMustChangePassword(false)
         setPendingRole(null)
     }, [email, role])
@@ -413,16 +506,22 @@ export const AuthProvider = ({ children }) => {
     const completePasswordChange = useCallback(async (currentPassword, newPassword) => {
         await apiChangePassword(currentPassword, newPassword)
         setMustChangePassword(false)
-        persistAuth(role, email, name, false)
+        const currentStored = readStoredAuth()
+        persistAuth({ ...currentStored, isAuthenticated: true, role, email, name, employeeId, department, designation, user, mustChangePassword: false })
         return { success: true }
-    }, [email, name, persistAuth, role])
+    }, [department, designation, email, employeeId, name, persistAuth, role, user])
 
     const value = useMemo(
         () => ({
             isAuthenticated,
+            isSessionReady,
             role,
             email,
             name,
+            employeeId,
+            department,
+            designation,
+            user,
             mustChangePassword,
             pendingRole,
             setPendingRole,
@@ -430,7 +529,22 @@ export const AuthProvider = ({ children }) => {
             completePasswordChange,
             logout,
         }),
-        [isAuthenticated, role, email, name, mustChangePassword, pendingRole, loginWithCredentials, completePasswordChange, logout]
+        [
+            isAuthenticated,
+            isSessionReady,
+            role,
+            email,
+            name,
+            employeeId,
+            department,
+            designation,
+            user,
+            mustChangePassword,
+            pendingRole,
+            loginWithCredentials,
+            completePasswordChange,
+            logout,
+        ]
     )
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

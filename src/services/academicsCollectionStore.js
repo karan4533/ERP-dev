@@ -3,8 +3,8 @@ import {
     listAcademicsCollectionApi,
     replaceAcademicsCollectionApi,
     stripAcademicsMeta,
-} from './academicsApi'
-import { REPLACE_BLOCKED_MESSAGE } from './campusLoadGuard'
+} from './academicsApi.js'
+import { REPLACE_BLOCKED_MESSAGE } from './campusLoadGuard.js'
 
 /**
  * Shared in-memory + DB store for campus academics collections.

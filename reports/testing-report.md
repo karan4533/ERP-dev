@@ -1,26 +1,86 @@
 # Testing report
 
-**Updated:** 2026-11-27\
-**Context:** Frontend (`src/`) aligned to the QMIS API-wired code; backend `backend/` equals `Heuristic-Labs/QMIS` `main`, running against PostgreSQL `qmis_erp_staging`.
-
-## Backend (`backend`, `python -m pytest tests/ -q`)
-
-| Run | Passed | Failed | Skipped |
-|---|---|---|---|
-| Files up to `test_staff_reconciliation.py` (stopped on first failure) | 954 | 1 | 38 |
-| Files after `test_staff_reconciliation.py` (13 files) | 89 | 0 | 0 |
-| Total | 1043 | 1 | 38 |
-
-- The one failure is `test_staff_reconciliation.py::test_excel_122_body_resolves_to_120_staff_aligned_with_seed`. It needs `docs/_import_staff_to_hr_seed.py` and the client Excel files, which are not in this checkout.
-- The static frontend tests (`test_frontend_*_static.py`) pass against the QMIS pages now in `src/`.
+**Updated:** 2026-11-29\
+**Context:** IRUL UI on the QMIS API clients; backend `backend/` equals `Heuristic-Labs/QMIS` `main`, running against PostgreSQL `qmis_erp_staging`. Latest change: Finance Batch 4, ledger reversals (contra entries) and narration edits on the server (see the daily report). Before that: Finance Batch 3 (cheques, receipt sending, payment links), Batch 2 (approvals) and the Finance first slice (fee collection).
 
 ## Frontend
 
 | Check | Result |
 |---|---|
-| `vite build` | Pass (built in about 52 s) |
-| `npm test` (`node --test`) | 212 passed, 71 failed (283 tests) |
+| `vite build` | Pass (built in about 66 s) |
+| `npm test` (`node --test`) | 380 passed, 0 failed (380 tests; 1 new Batch 4 test) |
+| `eslint` on the changed Finance files | Clean except 2 pre-existing `react-refresh/only-export-components` errors in `DayBookTab.jsx` (exports that were already in the file) |
 
-- All 283 frontend tests are irul-only. QMIS ships no tests in `src/`.
-- The 71 failures assert irul-only UI (responsive/"honest integration" markup, enterprise task, library, activities and navigation modules). Those pages and modules were replaced by the QMIS versions, so the tests need to be deleted or rewritten.
-- Live API: `GET /health` returns `ok` on `http://127.0.0.1:8000`. Per-role click-through of each portal against live data has not been run yet.
+- Batch 4 test changes: one new test in `financialContext.test.js` checks that reversal and narration go through `reverseTransactionApi` and `editNarrationApi`, that the day-book dialog awaits the server, that no success text is shown before it, and that the bank reconciliation text no longer says reversals are unconnected. No test was deleted.
+
+- Batch 3 test changes. The old checks pinned "Payment link unavailable" and "no payment link in Fee Collection". They were rewritten, not deleted, to check server-backed behaviour: "Create payment link", `await generatePaymentLink(`, sending receipts through the server, and no "browser-stored" text in Bank reconciliation. The Batch 2 approvals check was adjusted to the shared server-action helper. The new tests check two things. First, all four actions go through the server, with no mock toasts and no made-up bounce list. Second, a delivery is reported as "sent" only when the provider confirms it.
+
+- Browser spot checks against the live API on `:8000` (first batch of routes per role only):
+
+| Role | Routes loaded | Crashes | Notes |
+|---|---|---|---|
+| HR | 10 | 0 | Pages load through the new HR layout; reads go to `/api/v1`. The same pages threw "HR API is not ready" before the layout fix. |
+| Super Admin | 10 | 0 | Activity monitoring no longer crashes after the data-shape fix. |
+| Admin | 7 of 10 (3 skipped by the time limit) | 0 | |
+| Account Head | 9 of 10 (1 skipped by the time limit) | 0 | Budget, approvals and similar pages make no module API calls (still local). |
+
+- Librarian (28 Nov): add book, register member, issue (second issue refused by the server's limit), return, then a full reload and database check all passed. Dashboard, Workspace, Issue Book, Members and Book Requests render with no crash and no error banner.
+- HR (28 Nov evening): submitted a claim, moved it through two workflow steps, reloaded, and checked `hr_records` in PostgreSQL. Child Concession loaded students from the API. `npm test` 376/376, `vite build` passes. `pytest -k hr`: 73 passed, 10 skipped, 1 failed. The failure (`test_star_of_the_month_browse_button_still_uploads_through_files_api`) is not from this change: the IRUL `SomMatrixPage.jsx` has no Files API upload, in the backup or at `HEAD`. The test was not deleted.
+- Finance first slice (28 Nov night, Account Head): collected Rs 100 on an overdue instalment (receipt `REC-0007`), reloaded, and compared every Finance collection in PostgreSQL before and after: only the transaction, receipt, instalment, ledger, day-book, cash-book, audit and number sequence changed. Added a fine rule from Settings (only `PUT /finance/fineRules` was sent, only `fineRules` changed), forced a 403 on the next save (error shown, screen reverted, nothing stored), then removed the test rule. `npm test` 376/376 (one assertion about the removed reset button was rewritten, none deleted), `vite build` passes. Not exercised in the browser: reprint, cheque settlement and the other blocked actions, and the student payment error.
+- Finance approvals (28 Nov late night):
+  - Account Head approved, rejected and returned labelled test requests (`ZZ-VERIFY-*`) on the page. Each was one `POST /api/v1/finance/actions/decide-approval` with 200.
+  - Over-limit approval refused (403, row unchanged). A forced network failure showed an error and no success.
+  - Reload kept every decision.
+  - Direct API misuse refused: 409 for re-deciding, 400 for no reason, 403 for changing a decision through a save.
+  - PostgreSQL has the status, history, Finance audit entries and `audit_logs` rows for all five; the existing approved purchase order is unchanged.
+  - Finance Assistant sees "not available for your role". Their direct API refusal is covered by the backend test, not run on staging.
+- Finance Batch 3 (28 Nov late night, Account Head):
+  - Created payment link `PAY-0002` for ₹1 (`gateway-intent` 200, labelled demo) and sent it by email (`send-payment-link` 200, "demo outbox, nobody received it").
+  - Collected two ₹1 cheques (`TXN-0017`, `TXN-0018`). Cleared both (`settle-cheque` 200 each), then bounced `900302` with a reason (200).
+  - Sent `REC-0007` by email and WhatsApp (200, demo outbox). An invalid email showed "Not sent: Missing or invalid recipient email".
+  - Forced network failures on `gateway-intent` and `settle-cheque` showed an error, no success, and no change.
+  - "Confirm bounce" stays disabled with no reason. A held receipt cannot be sent.
+  - The reload kept everything. PostgreSQL shows the cheque statuses, the instalment at ₹101 paid (the bounced cheque's ₹1 given back), the receipt statuses and delivery status, the open demo link with its `payment-intent` row, and seven `audit_logs` rows.
+  - Finance Assistant opened Bank reconciliation and Fee Collection. Their permission to settle is covered by the backend test.
+- Finance Batch 4 (29 Nov, Account Head and Finance Assistant):
+  - Reversed the staging test payout `PV-0016` with a reason. A forced network failure showed an error and no success; the real call succeeded and survived a reload. PostgreSQL shows contra rows beside the originals and one `FINANCE_LEDGER_REVERSED` audit row.
+  - Narration on the ZZ-VERIFY cheque entry `TXN-0017`: no reason gave an inline error with no request; with a reason the server saved it and PostgreSQL has one `FINANCE_NARRATION_CHANGED` row, with amount and direction unchanged.
+  - Finance Assistant: Day Book has 0 Edit narration and 0 Reverse buttons.
+  - Not run: the direct API refusal as Finance Assistant (covered by the backend test); the TXN-0018 backfill (not done, needs approval).
+- Attendance & Leave was proven end to end: create, approve, read back and PostgreSQL persistence (LR-0002).
+- Not yet run: the browser sweep for the other 27 roles, and create / read-back / database checks for the other swapped modules.
+
+## Backend (`backend`)
+
+| Run | Passed | Failed | Errors | Skipped |
+|---|---|---|---|---|
+| `pytest tests/ -q` (full suite, after Finance Batch 4) | 968 | 89 | 6 | 38 |
+| `test_finance_ledger_actions.py` (Batch 4, 5 tests) | 5 | 0 | 0 | 0 |
+| `pytest tests/ -q` (full suite, after Finance Batch 3) | 963 | 89 | 6 | 38 |
+| Finance and integration suites (`test_finance_cheques_receipts_links`, `test_finance_actions`, `test_receipt_integrity`, `test_demo_integrations`, `test_integrations_ready`, `test_finance`, `test_e2e_campus_flow`, `test_finance_approvals_governance`, plus the static payment-link test) | 61 | 0 | 0 | 0 |
+| `pytest tests/ -q` (full suite, re-run after Finance approvals) | 956 | 90 | 6 | 38 |
+| Finance suites (`test_finance_approvals_governance`, `test_finance_actions`, `test_e2e_campus_flow`, `test_phase1_finance_foundation`, `test_finance_assistant_ui_access`) | 24 | 0 | 0 | 0 |
+| `pytest tests/ -q` (full suite, earlier today, after the Finance first slice) | 948 | 90 | 6 | 38 |
+| Same static and wiring tests with the 79 files temporarily put back to their pre-switch versions | 198 | 88 | 6 | 12 |
+
+- Finance Batch 3 added `test_finance_cheques_receipts_links.py` (6 tests, all passing):
+  - a bounce after clearance gives the instalment balance back, sets the receipt to Bounced, keeps the reason on the cheque and writes `audit_logs` rows;
+  - a bounce needs a reason;
+  - a bounce before clearance leaves the instalment unpaid;
+  - the same status twice is refused (409);
+  - Finance Assistant can settle and a student cannot (403);
+  - a held receipt cannot be sent (409), and an issued one is sent with `delivered: false` and an audit row;
+  - an open link is sent (and marked demo) and a paid link is refused (409).
+- `test_payment_link_is_awaited_before_the_modal_opens`, a static test that failed before, now passes. That is why the full suite has 89 failures instead of 90. There are no new failures.
+- Finance approvals added 8 backend tests, all passing:
+  - no limit set: refused;
+  - over the limit: refused, and history plus audit are written for a decision within the limit;
+  - a category limit overrides the general one;
+  - reject and return need a reason;
+  - nobody decides their own request;
+  - a save cannot decide, change or remove approvals;
+  - Finance Assistant cannot decide or save;
+  - the limits are listed.
+- Existing tests: two needed an approval limit configured before approving, and `test_finance_actions.py` now starts each test on a fresh in-memory database, because a decision left by one test was leaking into the next. No test was deleted.
+- The remaining 89 failures and 6 errors were there before Batch 3. None of them is in a Finance file changed today. Of the 89 failures, 87 plus the 6 errors are in tests that read `src/` files (`*_static.py`, timetable and class-details wiring, role-portal checks). They fail the same way with the pre-switch files, so today's switch did not add any. They assert how the QMIS pages are written and need to be reconciled with the IRUL UI.
+- Other failures: staff roster / reconciliation tests (they need `docs/_import_staff_to_hr_seed.py` and the client Excel files, which are not in this checkout), and a handful of others (central admin accounts, attendance sync, file uploads) that I have not investigated yet.

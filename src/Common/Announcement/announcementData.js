@@ -1,5 +1,5 @@
-import { ROLES } from '../../constants/roles'
-import { getAnnouncements as getHrAnnouncements, saveAnnouncements as saveHrAnnouncements } from '../../Pages/HR/domain/hrStore'
+import { ROLES } from '../../constants/roles.js'
+import { getAnnouncements as getHrAnnouncements, saveAnnouncements as saveHrAnnouncements } from '../../Pages/HR/domain/hrStore.js'
 import {
     acknowledgeAnnouncementApi,
     canUseAnnouncementsApi,
@@ -7,8 +7,8 @@ import {
     getAnnouncementApi,
     listAnnouncementsApi,
     replyToAnnouncementApi,
-} from '../../services/announcementsApi'
-import { isoToDmy } from '../../services/documentsApi'
+} from '../../services/announcementsApi.js'
+import { isoToDmy } from '../../services/documentsApi.js'
 
 export const STORAGE_KEY = 'school-erp-announcements'
 const RESPONSES_STORAGE_KEY = 'schoolerp-announcement-responses-v1'
@@ -17,6 +17,8 @@ const HR_ROLE = ROLES.HR
 export const CATEGORY_OPTIONS = [
     'Administrative Notice',
     'Staff Notice',
+    'Stores & Material Collection',
+    'Academic / Student Notice',
     'Examination',
     'General Announcement',
     'Emergency',
@@ -28,13 +30,27 @@ export const CATEGORY_OPTIONS = [
 ]
 
 export const CREATOR_ROLE_KEYS = new Set([
+    ROLES.SUPER_ADMIN,
     ROLES.ADMIN,
-    ROLES.PRINCIPAL,
     ROLES.DIRECTOR,
-    ROLES.GATEKEEPER_MANAGER,
+    ROLES.PRINCIPAL,
+    ROLES.JOINT_DIRECTOR,
+    ROLES.JOINT_DIRECTOR_ASSISTANT,
+    ROLES.JOINT_DIRECTOR_AUDIT,
+    ROLES.COORDINATOR,
+    ROLES.TEACHER,
+    ROLES.HR,
+    ROLES.ACCOUNT_HEAD,
+    ROLES.LIBRARIAN,
+    ROLES.STATIONERY_STORE_MANAGER,
+    ROLES.CANTEEN_MANAGER,
+    ROLES.TRANSPORT_MANAGER,
     ROLES.IT_SUPPORT_MANAGER,
     ROLES.HOUSEKEEPING_MANAGER,
-    ROLES.HR,
+    ROLES.MAINTENANCE_MANAGER,
+    ROLES.GATEKEEPER_MANAGER,
+    ROLES.GATEKEEPER,
+    ROLES.PRM,
 ])
 
 export const DEFAULT_BROADCAST_AUDIENCE = [
@@ -57,35 +73,55 @@ export const DEFAULT_BROADCAST_AUDIENCE = [
     ROLES.TRANSPORT_MANAGER,
 ]
 
-export const canCreateAnnouncements = (roleKey) => CREATOR_ROLE_KEYS.has(roleKey)
+const normalizeRole = (r) => String(r || '').toLowerCase().replace(/[-_\s]/g, '')
+
+export const canCreateAnnouncements = (roleKey) => {
+    const norm = normalizeRole(roleKey)
+    for (const key of CREATOR_ROLE_KEYS) {
+        if (normalizeRole(key) === norm) return true
+    }
+    return false
+}
+
+let _memoryAnnouncements = null
 
 const loadFromStorage = () => {
     try {
-        if (typeof localStorage === 'undefined') return []
-        const raw = localStorage.getItem(STORAGE_KEY)
-        if (!raw) return []
-        const parsed = JSON.parse(raw)
-        return Array.isArray(parsed) ? parsed : []
+        if (typeof localStorage !== 'undefined') {
+            const raw = localStorage.getItem(STORAGE_KEY)
+            if (raw) {
+                const parsed = JSON.parse(raw)
+                if (Array.isArray(parsed)) return parsed
+            }
+        }
     } catch {
-        return []
+        // ignore
     }
+    if (_memoryAnnouncements && Array.isArray(_memoryAnnouncements)) {
+        return _memoryAnnouncements
+    }
+    _memoryAnnouncements = []
+    return _memoryAnnouncements
 }
 
 const saveToStorage = (items) => {
+    _memoryAnnouncements = items
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+        }
     } catch {
         /* ignore */
     }
 }
 
 const loadAnnouncements = (roleKey) => {
-    if (roleKey === HR_ROLE) return getHrAnnouncements()
+    if (normalizeRole(roleKey) === HR_ROLE) return getHrAnnouncements()
     return loadFromStorage()
 }
 
 const saveAnnouncementsForRole = (roleKey, items) => {
-    if (roleKey === HR_ROLE) {
+    if (normalizeRole(roleKey) === HR_ROLE) {
         saveHrAnnouncements(items)
         return
     }
@@ -93,6 +129,10 @@ const saveAnnouncementsForRole = (roleKey, items) => {
 }
 
 export const formatAnnouncementDate = (date) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
+        const [year, month, day] = String(date).split('-')
+        return `${day}-${month}-${year}`
+    }
     const value = date instanceof Date ? date : new Date(date)
     if (Number.isNaN(value.getTime())) return ''
     const day = String(value.getDate()).padStart(2, '0')
@@ -119,8 +159,11 @@ const generateId = (roleKey) => {
 }
 
 const isVisibleToRole = (announcement, roleKey) => {
-    const audience = announcement.audience || []
-    return audience.includes(roleKey) || announcement.senderRole === roleKey
+    const norm = normalizeRole(roleKey)
+    const audience = (announcement.audience || []).map(normalizeRole)
+    if (audience.includes('all') || audience.includes('allschool') || audience.includes('allroles')) return true
+    const senderNorm = normalizeRole(announcement.senderRole)
+    return audience.includes(norm) || senderNorm === norm
 }
 
 // With a backend session announcements (and replies/acknowledgements) live on the server. What it returned is
@@ -237,7 +280,10 @@ export const addAnnouncement = (payload, senderRole) => {
         announcementDate: formatAnnouncementDate(payload.announcementDate || new Date()),
         attachmentName: payload.attachmentName || '',
         senderRole,
-        audience: [...DEFAULT_BROADCAST_AUDIENCE],
+        audience: payload.audience?.length ? [...new Set(payload.audience)] : [...DEFAULT_BROADCAST_AUDIENCE],
+        audienceLabel: payload.audienceLabel || 'Default school audience',
+        priority: payload.priority || 'Normal',
+        requireAcknowledgement: payload.requireAcknowledgement !== false,
         createdAt: new Date().toISOString(),
     }
     items.unshift(announcement)

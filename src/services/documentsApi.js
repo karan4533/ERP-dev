@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiDocumentsEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiDocumentsEnabled } from './apiClient.js'
 
 /** True when the signed-in user's documents come from the server (never the browser). */
 export const canUseDocumentsApi = () => isApiDocumentsEnabled() && Boolean(getAccessToken())

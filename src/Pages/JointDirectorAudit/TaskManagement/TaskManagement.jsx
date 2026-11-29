@@ -160,15 +160,7 @@ const TaskManagement = () => {
                 </div>
             </div>
 
-            <ExportModal
-                exportModal={exportModal}
-                setExportModal={setExportModal}
-                filename="jd-audit-tasks"
-                title="Joint Director Audit Tasks"
-                rows={[]}
-                unavailableReason='This page shows sample data, not live school records, so it cannot be exported.'
-                exportDescription={<>You are exporting {TASKS.length} task record(s).</>}
-            />
+            <ExportModal exportModal={exportModal} setExportModal={setExportModal} />
             <EditRequestModal editRequestModal={editRequestModal} setEditRequestModal={setEditRequestModal} />
             <DeleteRequestModal deleteRequestModal={deleteRequestModal} setDeleteRequestModal={setDeleteRequestModal} />
         </section>

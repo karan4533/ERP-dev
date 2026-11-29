@@ -1,7 +1,7 @@
-import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiAuthEnabled } from './apiClient.js'
 
 export const isApiFrontOfficeEnabled = () => {
-    const explicit = import.meta.env.VITE_USE_API_FRONT_OFFICE
+    const explicit = import.meta.env?.VITE_USE_API_FRONT_OFFICE
     if (explicit !== undefined && explicit !== '') return String(explicit) === 'true'
     return isApiAuthEnabled()
 }

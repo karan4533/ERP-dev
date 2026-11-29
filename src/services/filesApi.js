@@ -6,7 +6,7 @@ import {
     clearAccessToken,
     getAccessToken,
     getApiBaseUrl,
-} from './apiClient'
+} from './apiClient.js'
 
 /** Build an <img src> URL that works with JWT (query token). */
 export const fileDownloadUrl = (downloadPath) => {

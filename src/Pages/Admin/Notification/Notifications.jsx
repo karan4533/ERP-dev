@@ -47,7 +47,6 @@ const Notifications = () => {
     if (answer.key !== requestKey) return <p className='text-[#667085]'>Loading notifications…</p>
     if (answer.error) return <p className='text-[#B42318]'>{answer.error}</p>
 
-    // Opening a notification marks it read on the server; the copy on screen follows at once.
     const handleOpen = (record) => {
         if (record.isRead) return
         setAnswer((current) => ({

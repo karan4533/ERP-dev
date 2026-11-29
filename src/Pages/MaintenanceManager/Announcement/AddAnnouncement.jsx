@@ -1,5 +1,6 @@
 import AddAnnouncementForm from '../../../Common/Announcement/AddAnnouncementForm'
 
 export default function AddAnnouncement() {
-    return <AddAnnouncementForm roleKey="maintenancemanager" />
+    return <AddAnnouncementForm roleKey='maintenancemanager' />
 }
+

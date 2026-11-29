@@ -1,3 +1,4 @@
+'use no memo'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import { getHrStoreVersion, subscribeHrStore } from '../domain/hrStorage'
 

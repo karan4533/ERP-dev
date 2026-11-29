@@ -5,16 +5,16 @@ import {
     replaceOpsCollectionApi,
     stripOpsMeta,
     upsertOpsItemApi,
-} from './opsApi'
+} from './opsApi.js'
 import {
     canUseCampusAuditApi,
     listCampusAuditCollectionApi,
     replaceCampusAuditCollectionApi,
     stripCampusAuditMeta,
-} from './campusAuditApi'
-import { resolveCampusCollection } from './campusCollectionRegistry'
-import { coerceCampusRows } from '../Common/auditDomain/executeAuditDraftStore'
-import { canReplaceCollection, createLoadTracker, LOAD_STATUS, REPLACE_BLOCKED_MESSAGE } from './campusLoadGuard'
+} from './campusAuditApi.js'
+import { resolveCampusCollection } from './campusCollectionRegistry.js'
+import { coerceCampusRows } from '../Common/auditDomain/executeAuditDraftStore.js'
+import { canReplaceCollection, createLoadTracker, LOAD_STATUS, REPLACE_BLOCKED_MESSAGE } from './campusLoadGuard.js'
 
 /** In-memory campus SoT keyed by storageKey when API mode is on. */
 const memoryByKey = new Map()

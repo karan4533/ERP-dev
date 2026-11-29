@@ -193,14 +193,7 @@ const Syllabus = () => {
                 </div>
             </div>
 
-            <ExportModal
-                exportModal={exportModal}
-                setExportModal={setExportModal}
-                filename='syllabus'
-                rows={[]}
-                unavailableReason='This page shows sample data, not live school records, so it cannot be exported.'
-                exportDescription={<>You are exporting {Array.isArray(SYLLABUS_LIST) ? SYLLABUS_LIST.length : 0} record(s).</>}
-            />
+            <ExportModal exportModal={exportModal} setExportModal={setExportModal} />
         </section>
     )
 }

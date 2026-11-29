@@ -47,8 +47,6 @@ const writeJson = (key, value) => {
     localStorage.setItem(key, JSON.stringify(value))
 }
 
-// With a real backend session the documents (and their files) live on the server. What it returned is
-// held in memory only, never written to the browser's storage.
 let apiRecords = []
 
 const mapApiRecord = (row) => ({
@@ -73,19 +71,16 @@ const mapApiRecord = (row) => ({
     fromApi: true,
 })
 
-/** Load the signed-in user's view of employee documents from the server. */
 export const hydrateEmployeeDocumentsFromApi = async () => {
     const rows = await listDocumentRecordsApi('employees')
     apiRecords = rows.map(mapApiRecord)
     return apiRecords
 }
 
-/** Drop the in-memory copy (call on sign-out). */
 export const clearEmployeeDocumentsMemory = () => {
     apiRecords = []
 }
 
-/** Columns for the list: the labels that exist on the server, in the order they first appeared. */
 const apiDocumentTypes = () => {
     const types = []
     const seen = new Set()
@@ -110,11 +105,6 @@ export const getEmployeeDocumentRecords = () => (canUseDocumentsApi() ? apiRecor
 
 const normalizeLabel = (label) => String(label || '').replace(/\s+/g, ' ').trim().toLowerCase()
 
-/**
- * Save through the API: upload each newly chosen file, change the status of a document that kept its
- * file, remove a document whose file was taken off, then set the record's date and status. Safe to retry.
- * The employee is found by the employee ID; an unknown ID is refused by the server.
- */
 export const saveEmployeeDocumentsViaApi = async ({ employeeId, submittedDate, status, documentSlots }) => {
     const code = employeeId.trim()
     const existing = apiRecords.find((record) => record.id === code)

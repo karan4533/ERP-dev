@@ -1,12 +1,12 @@
 import noProfile from '../../assets/images/no-profile.png'
-import { getAdmissionById } from '../../Pages/Admin/FrontOffice/AdminssionList/admissionListData'
-import { liveArray } from '../RBAC/liveArray'
-import { isApiStudentsEnabled } from '../../services/apiClient'
+import { getAdmissionById } from '../../Pages/Admin/FrontOffice/AdminssionList/admissionListData.js'
+import { liveArray } from '../RBAC/liveArray.js'
+import { isApiStudentsEnabled } from '../../services/apiClient.js'
 import {
     getAllEnrolledStudents,
     getEnrolledStudentById,
     updateEnrolledStudentRecord,
-} from './enrolledStudentsData'
+} from './enrolledStudentsData.js'
 
 const displayValue = (value) => {
     if (value === undefined || value === null) return '—'
@@ -16,13 +16,6 @@ const displayValue = (value) => {
 
 const isPromise = (value) => typeof value?.then === 'function'
 
-/**
- * This mapper is synchronous and is called once per row, so it must never reach the network.
- * With the students API on, the server already returns what the screens need on the student
- * row (list) and in `admissionSnapshot` (detail from /students/{id}). Looking the admission up
- * again would request /admissions/{id} per student, which Principal and Director are not allowed
- * to read, and in API mode it only yields a Promise, never the record.
- */
 const resolveAdmissionSource = (record) => {
     if (!isApiStudentsEnabled() && record.admissionId) {
         const liveAdmission = getAdmissionById(record.admissionId)
@@ -129,7 +122,6 @@ export const getStudentById = (id) => {
 
     const admission = resolveAdmissionSource(record)
 
-    // Local mode only: in API mode the snapshot comes from the server and is never written back.
     if (!isApiStudentsEnabled() && record.admissionId && admission && !record.admissionSnapshot) {
         updateEnrolledStudentRecord(record.id, { admissionSnapshot: { ...admission } })
     }

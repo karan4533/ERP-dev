@@ -1,4 +1,4 @@
-import { apiRequest } from './apiClient'
+import { apiRequest } from './apiClient.js'
 
 /** @returns {Promise<Array<{id:string,name:string,className:string,section:string,classSection:string,rollNumber:string,admissionNumber:string}>>} */
 export async function listMyChildrenApi() {

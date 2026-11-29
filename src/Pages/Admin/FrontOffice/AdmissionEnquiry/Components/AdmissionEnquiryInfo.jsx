@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import DatePicker from 'react-datepicker'
 import 'react-datepicker/dist/react-datepicker.css'
 import { Calendar } from 'lucide-react'
@@ -9,51 +9,65 @@ import {
     REFERENCE_OPTIONS,
     SOURCE_OPTIONS,
 } from '../admissionEnquiryData'
+import { getCreatedUsersByRole } from '../../../../../Common/RBAC/createdUsersData'
+import { getClasses } from '../../../../../Common/RBAC/academicsCatalogData'
 import { CLASS_LEVEL_OPTIONS } from '../../../Class/ClassDetails/classDetailsOptions'
+import { TEACHERS } from '../../../../Principal/TeacherAllocation/teacherAllocationData'
 
 const inputClass = 'text-sm font-normal text-[#1E1E1E] border border-[#D9D9D9] rounded-md px-2 py-3 w-full'
-const invalidClass = 'text-sm font-normal text-[#1E1E1E] border border-[#F44336] rounded-md px-2 py-3 w-full'
 
-const RequiredMark = ({ show }) => (show ? <span className='text-[#F44336]'> *</span> : null)
-const FieldError = ({ id, message }) => <p id={id} className='text-xs text-[#F44336]'>{message}</p>
+const AdmissionEnquiryInfo = ({ form, onChange, readOnly = false }) => {
+    // Dynamic teacher options for reference = Teacher
+    const teacherOptions = useMemo(() => {
+        const createdTeachers = getCreatedUsersByRole('teacher')
+            .filter((user) => user.status === 'Active')
+            .map((user) => user.name)
+        const defaultTeachers = TEACHERS.map((t) => t.name)
+        return [...new Set([...createdTeachers, ...defaultTeachers])]
+    }, [])
 
-const AdmissionEnquiryInfo = ({ form, onChange, readOnly = false, missing = new Set() }) => {
+    // Dynamic classes from Academics Catalog
+    const classOptions = useMemo(() => {
+        const catalogClasses = getClasses() || []
+        const merged = [...new Set([...catalogClasses, ...CLASS_LEVEL_OPTIONS])]
+        if (form.className && !merged.includes(form.className)) {
+            merged.push(form.className)
+        }
+        return merged
+    }, [form.className])
+
     const update = (key, value) => {
         if (readOnly) return
         onChange?.(key, value)
     }
 
+    const isTeacherReference = String(form.reference || '').trim().toLowerCase() === 'teacher'
+
     return (
         <div className='grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-6 lg:mt-8 mt-2'>
             <div className='flex flex-col gap-y-2'>
-                <label htmlFor='name' className='text-base font-medium text-[#1E1E1E]'>Name:<RequiredMark show={!readOnly} /></label>
+                <label htmlFor='name' className='text-base font-medium text-[#1E1E1E]'>Name:</label>
                 <input
                     id='name'
                     type='text'
                     value={form.name}
                     onChange={(e) => update('name', e.target.value)}
                     disabled={readOnly}
-                    aria-invalid={missing.has('name')}
-                    aria-describedby={missing.has('name') ? 'name-error' : undefined}
-                    className={missing.has('name') ? invalidClass : inputClass}
+                    className={inputClass}
                     placeholder='Student / enquiry name'
                 />
-                {missing.has('name') && <FieldError id='name-error' message='Name is required.' />}
             </div>
             <div className='flex flex-col gap-y-2'>
-                <label htmlFor='mobileNumber' className='text-base font-medium text-[#1E1E1E]'>Mobile Number:<RequiredMark show={!readOnly} /></label>
+                <label htmlFor='mobileNumber' className='text-base font-medium text-[#1E1E1E]'>Mobile Number:</label>
                 <input
                     id='mobileNumber'
                     type='text'
                     value={form.mobileNumber}
                     onChange={(e) => update('mobileNumber', e.target.value)}
                     disabled={readOnly}
-                    aria-invalid={missing.has('mobileNumber')}
-                    aria-describedby={missing.has('mobileNumber') ? 'mobileNumber-error' : undefined}
-                    className={missing.has('mobileNumber') ? invalidClass : inputClass}
+                    className={inputClass}
                     placeholder='10-digit mobile number'
                 />
-                {missing.has('mobileNumber') && <FieldError id='mobileNumber-error' message='Mobile number is required.' />}
             </div>
             <div className='flex flex-col gap-y-2'>
                 <label htmlFor='email' className='text-base font-medium text-[#1E1E1E]'>Email:</label>
@@ -89,6 +103,17 @@ const AdmissionEnquiryInfo = ({ form, onChange, readOnly = false, missing = new 
                     type='text'
                     value={form.address}
                     onChange={(e) => update('address', e.target.value)}
+                    disabled={readOnly}
+                    className={inputClass}
+                />
+            </div>
+            <div className='flex flex-col gap-y-2'>
+                <label htmlFor='description' className='text-base font-medium text-[#1E1E1E]'>Description:</label>
+                <input
+                    id='description'
+                    type='text'
+                    value={form.description}
+                    onChange={(e) => update('description', e.target.value)}
                     disabled={readOnly}
                     className={inputClass}
                 />
@@ -132,6 +157,8 @@ const AdmissionEnquiryInfo = ({ form, onChange, readOnly = false, missing = new 
                     <Calendar size={16} className='absolute right-3 top-1/2 -translate-y-1/2 text-[#808080] pointer-events-none' />
                 </div>
             </div>
+
+            {/* Reference field */}
             <div className='flex flex-col gap-y-2'>
                 <label htmlFor='reference' className='text-base font-medium text-[#1E1E1E]'>Reference:</label>
                 <select
@@ -147,6 +174,34 @@ const AdmissionEnquiryInfo = ({ form, onChange, readOnly = false, missing = new 
                     ))}
                 </select>
             </div>
+
+            {/* Dynamically open new column when Reference is Teacher */}
+            {isTeacherReference && (
+                <div className='flex flex-col gap-y-2 transition-all duration-300'>
+                    <label htmlFor='referredTeacher' className='text-base font-medium text-[#1E1E1E] flex items-center gap-1.5'>
+                        <span>Referred Teacher Name / Staff:</span>
+                        <span className='text-xs text-[#3B5CEB] font-semibold bg-blue-50 px-2 py-0.5 rounded'>Teacher Ref</span>
+                    </label>
+                    <div className='relative'>
+                        <input
+                            id='referredTeacher'
+                            type='text'
+                            list='teacher-list-options'
+                            value={form.referredTeacher || ''}
+                            onChange={(e) => update('referredTeacher', e.target.value)}
+                            disabled={readOnly}
+                            className={inputClass}
+                            placeholder='Select or type teacher name'
+                        />
+                        <datalist id='teacher-list-options'>
+                            {teacherOptions.map((teacher) => (
+                                <option key={teacher} value={teacher} />
+                            ))}
+                        </datalist>
+                    </div>
+                </div>
+            )}
+
             <div className='flex flex-col gap-y-2'>
                 <label htmlFor='source' className='text-base font-medium text-[#1E1E1E]'>Source:</label>
                 <select
@@ -162,24 +217,24 @@ const AdmissionEnquiryInfo = ({ form, onChange, readOnly = false, missing = new 
                     ))}
                 </select>
             </div>
+
+            {/* Dynamic Class field */}
             <div className='flex flex-col gap-y-2'>
-                <label htmlFor='className' className='text-base font-medium text-[#1E1E1E]'>Class:<RequiredMark show={!readOnly} /></label>
+                <label htmlFor='className' className='text-base font-medium text-[#1E1E1E]'>Class:</label>
                 <select
                     id='className'
                     value={form.className}
                     onChange={(e) => update('className', e.target.value)}
                     disabled={readOnly}
-                    aria-invalid={missing.has('className')}
-                    aria-describedby={missing.has('className') ? 'className-error' : undefined}
-                    className={missing.has('className') ? invalidClass : inputClass}
+                    className={inputClass}
                 >
                     <option value=''>Select Class</option>
-                    {CLASS_LEVEL_OPTIONS.map((item) => (
+                    {classOptions.map((item) => (
                         <option key={item} value={item}>{item}</option>
                     ))}
                 </select>
-                {missing.has('className') && <FieldError id='className-error' message='Class is required.' />}
             </div>
+
             <div className='flex flex-col gap-y-2'>
                 <label htmlFor='numberOfChild' className='text-base font-medium text-[#1E1E1E]'>Number Of Child:</label>
                 <input
@@ -191,6 +246,8 @@ const AdmissionEnquiryInfo = ({ form, onChange, readOnly = false, missing = new 
                     className={inputClass}
                 />
             </div>
+
+            {/* State and City with comprehensive city coverage */}
             <StateCityFields
                 state={form.state}
                 city={form.city}
@@ -201,6 +258,7 @@ const AdmissionEnquiryInfo = ({ form, onChange, readOnly = false, missing = new 
                 cityId='city'
                 selectClassName={inputClass}
             />
+
             <div className='cols-span-1 md:col-span-3 lg:col-span-3'>
                 <div className='flex flex-col gap-y-2'>
                     <label className='text-base font-medium text-[#1E1E1E]'>Profile Image:</label>
@@ -213,12 +271,7 @@ const AdmissionEnquiryInfo = ({ form, onChange, readOnly = false, missing = new 
                     ) : (
                         <ProfileUpload
                             value={form.profileImage}
-                            resourceType='admission_enquiry'
-                            serverUpload
-                            onChange={(value, fileId) => {
-                                update('profileImage', value)
-                                update('profileImageFileId', fileId ?? null)
-                            }}
+                            onChange={(value) => update('profileImage', value)}
                         />
                     )}
                 </div>

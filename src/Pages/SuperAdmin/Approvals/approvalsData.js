@@ -3,10 +3,10 @@ import {
     approveActivityViaApi,
     getActivities,
     hydrateActivitiesFromApi,
-} from '../../../Common/Activities/activitiesData'
-import { getActivityViewPath } from '../../../Common/Activities/activityConfigs'
-import { getAccessToken, isApiAuthEnabled, isDemoLoginEnabled } from '../../../services/apiClient'
-import { canUseActivitiesApi } from '../../../services/activitiesApi'
+} from '../../../Common/Activities/activitiesData.js'
+import { getActivityViewPath } from '../../../Common/Activities/activityConfigs.js'
+import { getAccessToken, isApiAuthEnabled, isDemoLoginEnabled } from '../../../services/apiClient.js'
+import { canUseActivitiesApi } from '../../../services/activitiesApi.js'
 
 const STORAGE_KEY = 'schoolerp-super-admin-approvals'
 
@@ -34,16 +34,10 @@ const ACTIVITY_TYPE_LABEL = {
 
 export const PRIORITY_LEVELS = ['High', 'Normal', 'Low']
 
-/**
- * ASA-04 (audit §13): Finance/HR/procurement/etc. rows in this module are demo seeds only.
- * Live Super Admin decisions are Activity Approvals via POST /activities/{id}/approval.
- * Demo seeds are shown only when API auth is off or explicit demo logins are enabled.
- */
 export const DEMO_APPROVAL_SEEDS_NOTICE =
     'Demo sample — not a live workflow. Decisions here are not saved on the server. Live Super Admin approvals are Activity Approvals only.'
 
 export const includeDemoApprovalSeeds = () => {
-    // Never paint demo SA-APR rows when a real API session exists.
     if (isApiAuthEnabled() && getAccessToken()) return false
     return !isApiAuthEnabled() || isDemoLoginEnabled()
 }
@@ -273,25 +267,28 @@ const SEED_REQUESTS = [
 
 const loadRequests = () => {
     try {
-        const stored = sessionStorage.getItem(STORAGE_KEY)
-        if (stored) {
-            const parsed = JSON.parse(stored)
-            if (Array.isArray(parsed) && parsed.length > 0) {
-                return parsed.map((row) => ({ ...row, source: row.source || 'demo', isDemo: true }))
+        if (typeof sessionStorage !== 'undefined') {
+            const stored = sessionStorage.getItem(STORAGE_KEY)
+            if (stored) {
+                const parsed = JSON.parse(stored)
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    return parsed.map((row) => ({ ...row, source: row.source || 'demo', isDemo: true }))
+                }
             }
+            sessionStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_REQUESTS))
         }
     } catch {
         /* ignore */
     }
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_REQUESTS))
     return SEED_REQUESTS.map((row) => ({ ...row }))
 }
 
 const saveRequests = (requests) => {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(requests))
+    if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(requests))
+    }
 }
 
-/** Map a pending (or decided) activity into the Super Admin Approvals row shape. */
 export const activityToApprovalRequest = (activity) => {
     const typeLabel = ACTIVITY_TYPE_LABEL[activity.type] || 'Activity'
     return {
@@ -321,11 +318,9 @@ export const getPendingActivityApprovals = () =>
         .filter((item) => item.mdApprovalStatus === MD_APPROVAL_STATUS.PENDING)
         .map(activityToApprovalRequest)
 
-/** All live activity rows as approval records (pending + decided) for Super Admin oversight. */
 export const getLiveActivityApprovals = () =>
     getActivities().map(activityToApprovalRequest)
 
-/** Live activity approvals; demo seeds only when includeDemoApprovalSeeds(). */
 export const getAllApprovalRequests = () => {
     const live = getLiveActivityApprovals()
     if (!includeDemoApprovalSeeds()) return live
@@ -334,7 +329,6 @@ export const getAllApprovalRequests = () => {
     return [...live, ...seeded.filter((row) => !liveIds.has(row.id))]
 }
 
-/** Pull activities from API when signed in, then rebuild the merged list. */
 export const hydrateApprovalsFromApi = async () => {
     if (canUseActivitiesApi()) {
         await Promise.all([
@@ -356,7 +350,6 @@ export const getApprovalRequestById = (id) => {
 export const getPendingApprovalCount = () =>
     getAllApprovalRequests().filter((request) => request.status === 'Pending').length
 
-/** Local-only mutation for demo seeds — never use for live Activity Approvals. */
 export const updateApprovalRequestStatus = (id, status, superAdminRemarks = '') => {
     const requests = loadRequests()
     const index = requests.findIndex((request) => request.id === id)
@@ -366,6 +359,8 @@ export const updateApprovalRequestStatus = (id, status, superAdminRemarks = '') 
         ...requests[index],
         status,
         superAdminRemarks: superAdminRemarks || requests[index].superAdminRemarks,
+        decidedAt: new Date().toISOString(),
+        decidedBy: 'Super Admin',
         source: 'demo',
         isDemo: true,
     }
@@ -373,10 +368,6 @@ export const updateApprovalRequestStatus = (id, status, superAdminRemarks = '') 
     return requests[index]
 }
 
-/**
- * Decide an approval. Activity rows → POST /activities/{id}/approval (success only after API).
- * Demo seeds → refused under API auth; local-only when demo seeds are explicitly allowed.
- */
 export const decideApprovalRequestViaApi = async (request, status, superAdminRemarks = '') => {
     const isActivity =
         request?.source === 'activity'

@@ -8,6 +8,347 @@ New days go at the top. Older days stay below so the history is in one file.
 
 ---
 
+## 29 November 2026 - Finance Batch 4: ledger actions (reversals and narration edits)
+
+**Scope.** Your choices: reversals use contra entries (the original entries stay and nothing is deleted); manual journal entries go through the existing approvals flow later, not in this batch; this batch covers reversals and narration edits only. Nothing is committed.
+
+**What changed (uncommitted)**
+
+- **Reverse a payment (Accounting > Day Book).**
+  - Posted cash or bank payouts (`voucherType` Payment) show a "Reverse" button. It opens a confirmation with a required reason.
+  - The server posts a contra copy of every active GL, day-book, cash-book and bank-book row for that transaction. Each contra row is marked as reversing its original and the original stays visible. The transaction is set to REVERSED.
+  - The button is shown only for payouts the server will accept: posted, not a cheque, not payroll. A reversed original shows "Reversed"; the contra row shows "Contra of PV-xxxx".
+  - Refused by the server: money-in (fee receipts keep their own workflow), cheques, payroll (HR records paid), an already reversed entry (409), and anything with nothing to reverse (409).
+  - Each reversal writes `audit_logs` row `FINANCE_LEDGER_REVERSED` and a snapshot audit entry.
+- **Edit narration (Day Book).**
+  - "Edit narration" saves on the server and waits for the answer. The success message appears only after the server confirms.
+  - After posting, a reason is required (the form blocks saving without one, and the server refuses it too). Only text changes; amounts and accounts do not.
+  - A reversed entry cannot be edited (409). Writes `FINANCE_NARRATION_CHANGED` in `audit_logs`.
+- **Cheque bounce now reverses its clearance entries.** A bounced or cancelled cheque posts contra entries for the books made when it cleared, so the original stays visible.
+- **Business-rule change, needs your review.** A bounced or cancelled cheque can no longer be cleared again (409 `cheque_closed`). The re-presented cheque must be recorded as a new entry. Before, it could repost under the same ids.
+- **Role gating.** Finance Assistant sees the Day Book but no Reverse or Edit narration buttons (checked in the browser). The server also refuses them (covered by a backend test).
+- **Frontend wiring.** `financeApi.js` has `reverseTransactionApi` and `editNarrationApi`. `FinanceContext` exposes `reverseTransaction` and `editNarration` through the shared `runServerAction` helper. The bank reconciliation text now says a bounce after clearance posts contra entries.
+- **Backend.** Two routes under `/api/v1/finance/actions/`: `reverse-transaction` and `edit-narration`, both for `finance.approve` or `finance.write`. No duplicate API.
+- **Tests.** New `backend/tests/test_finance_ledger_actions.py` (5 tests, all passing). Frontend: one new test in `financialContext.test.js` that checks both actions go through the server and that the day-book dialog waits for the answer.
+
+**Checked in the browser (`accounthead@qmis.edu`) and PostgreSQL**
+
+- **Reversal.** Reversed `PV-0016` (`TXN-0016`, ₹1 staging test payout) with reason "Browser check: wrong payee test".
+  - A forced network failure showed "could not be reached. Nothing was reversed", with the dialog open and no success message.
+  - The real attempt succeeded. The reload kept it.
+  - PostgreSQL: status REVERSED with reason and actor; 4 GL rows (2 original, 2 contra), 2 day-book rows, 2 bank-book rows; one `FINANCE_LEDGER_REVERSED` audit row (`contraEntries=4`).
+- **Narration.** Edited `JV-0017` (`TXN-0017`, ZZ-VERIFY cleared cheque A): no reason shows an inline error with no request sent; with a reason the server saved it.
+  - PostgreSQL: the new narration is on the transaction, GL, day-book and bank rows; amount and direction unchanged; one `FINANCE_NARRATION_CHANGED` audit row.
+- **Finance Assistant.** Day Book loads with 24 rows, 0 Edit narration buttons, 0 Reverse buttons.
+
+**Still open (reported, not fixed in this batch)**
+
+- **TXN-0018 (bounced before this batch).** Its transaction status is REVERSED but its clearance entries (GL, day-book) were never contra-reversed, so ₹1 is still counted in the books. Reverse-transaction only handles POSTED payouts, so this needs a targeted backfill that you should approve. It was not done.
+- **Not in this batch (deferred per your scope):** manual journal entries (approval flow), external inflows, voucher actions, and reset demo data. These still show "not connected".
+- **Stale text on the Accounting page.** The header says "No banking, accounting, reporting or document-storage API is connected" and "browser-stored workspace", but the Day Book now comes from the Finance server. This copy was already there before this batch; I did not change it.
+- **Lint.** `DayBookTab.jsx` has two `react-refresh/only-export-components` errors from exports that were in the file before this batch. Left as they were.
+
+---
+
+## 28 November 2026 (late night, part 2) - Finance Batch 3: cheques, receipt sending and payment links
+
+**Scope.** Cheque clearing and bouncing, sending receipts by email or WhatsApp, and creating and sending payment links. All three use the existing server actions (`settle-cheque`, `send-receipt`, `gateway-intent`, `send-payment-link`). No new API was added and nothing is committed. The collection and approval workflows were not changed, except one wrong message, listed below.
+
+**What changed (uncommitted)**
+
+- **Cheques (Accounting > Bank reconciliation).**
+  - "Mark cleared" and "Mark bounced" now go to the server and wait for the answer. The dialog shows "Working…" while waiting.
+  - A bounce needs a reason.
+  - If the server refuses or cannot be reached, the reason shows inside the dialog and nothing changes. The success message appears only after the server confirms.
+  - The cheque list also shows the student.
+  - The old text said these decisions were "browser-stored"; it now says they are recorded on the server.
+- **Bounce after clearance (your choice: restore instalments).**
+  - A cheque that was already cleared can still be marked bounced.
+  - The server then takes back the amount the cheque had paid, so the instalment balance is due again, and sets the receipt to Bounced.
+  - The ledger postings made at clearance are not reversed yet; that waits for the ledger-actions batch. The screen says so.
+- **Server rules added to the existing actions.**
+  - A cheque cannot be set to the status it already has (409).
+  - Bouncing or cancelling needs a reason (400).
+  - Only issued receipts can be sent; a held or bounced receipt gets 409.
+  - Only open payment links can be sent; a paid link gets 409.
+  - Every cheque decision and every send attempt now also writes a row in `audit_logs`: `FINANCE_CHEQUE_*`, `FINANCE_RECEIPT_SEND_*` or `FINANCE_PAYMENT_LINK_SEND_*`.
+  - The cheque record keeps the reason, the time and who decided.
+  - A payment link records whether it is a demo order.
+- **Cheque Bounces (Fees Management).** This window used to show three made-up bounced cheques. Its "Levy Penalty & Save" button also said a ₹500 penalty had been charged, but nothing was saved. It now lists only the bounced cheques stored on the server, with reason, date and who marked them. It says plainly that bounce penalties are not connected.
+- **Receipt sending (receipt details in Fee Collection).**
+  - Email and WhatsApp sending works, with a recipient field. No student has a parent email or phone on record yet, so the field starts empty.
+  - The result is reported as it really is:
+    - "Sent" only if the provider confirms delivery.
+    - On staging, which runs in demo mode: "Demo mode: written to the server's test outbox. Nobody received it."
+    - Otherwise "Not sent: not configured" or "Not sent: <reason>".
+  - The student fees page uses the same window but still shows "Delivery unavailable", as before.
+- **Payment links (Fee Collection).**
+  - "Payment link unavailable" is now "Create payment link" for the selected instalments. It asks for confirmation (amount, number of instalments, student), then the server creates the link.
+  - The link window says when the order is a demo and not a live charge. It sends by email or WhatsApp with the same honest result.
+  - It used to show a fake "Mock email sent" message; that is gone.
+- **Wording fixes.**
+  - The Fees and Settings banners no longer list cheque settlement and payment links as "not connected".
+  - A cheque collection used to say "Cheque recorded as undefined"; it now says the cheque is held until it is cleared.
+
+**Checked in the browser (`accounthead@qmis.edu`) and PostgreSQL**
+
+- **Payment link.**
+  - Selected ₹1 of Demo Child Sharma's open Transport Fee instalment and created a payment link.
+  - A forced network failure first showed "could not be reached. No payment link was created", with no success message.
+  - The real attempt created `PAY-0002`: one `POST /api/v1/finance/actions/gateway-intent` returning 200, labelled as a demo order.
+  - Sent it by email to `zz-verify-batch3@example.test` (200). The screen said demo outbox, nobody received it.
+- **Cheques.**
+  - Collected two ₹1 cheques: `900301` ("cheque A, to clear", `TXN-0017` / `REC-0008`) and `900302` ("cheque B, to bounce", `TXN-0018` / `REC-0009`). Both were held, and the receipt window showed the send button off with "Only issued receipts can be sent".
+  - In Bank reconciliation, a forced network failure on "Mark cleared" showed an error and left the cheque RECEIVED.
+  - Then both cheques were cleared (200 each).
+  - "Confirm bounce" stayed disabled until a reason was typed. Cheque B was bounced with "ZZ-VERIFY test bounce: insufficient funds" (200).
+  - Cheque Bounces in Fees Management listed only cheque B, with that reason.
+- **Receipt `REC-0007`.** Sent by email (demo outbox) and by WhatsApp (demo outbox). An invalid address showed "Not sent: Missing or invalid recipient email". The window's "Last email" and "Last WhatsApp" lines updated from the server.
+- **Reload.** After a full reload, the cheques were still CLEARED and BOUNCED, and Payment History showed `REC-0008` Issued and `REC-0009` Bounced.
+- **PostgreSQL.**
+  - Cheque A: CLEARED. Cheque B: BOUNCED, with the reason and `accounthead@qmis.edu`.
+  - The instalment paid amount went from ₹100 to ₹101: cheque A counts, and cheque B's ₹1 was given back.
+  - `TXN-0017` is POSTED and `TXN-0018` is REVERSED.
+  - `REC-0007` records email failed (the last attempt) and WhatsApp MOCK_QUEUED.
+  - Link `LNK-PAY-0002` is OPEN and marked demo, and its `payment-intent` row exists.
+  - There are seven matching `audit_logs` rows. The bounce row says `instalmentsRestored=yes`.
+- **Finance Assistant.** Opens Bank reconciliation (same cheques, "Mark bounced" offered on the cleared one) and Fee Collection. Their permission to settle cheques is proven by the automated test; on staging I only viewed, so no extra records were created.
+
+**Left behind in staging (please confirm)**
+
+- Two ₹1 test cheque collections on Demo Child Sharma (`TXN-0017` cleared, `TXN-0018` bounced), with receipts `REC-0008` (Issued) and `REC-0009` (Bounced). Narrations start with "ZZ-VERIFY".
+- Clearing cheque B posted its ledger lines and the bounce did not reverse them, so the ledger still counts ₹1 from cheque B. That is the deferred ledger reversal.
+- One open ₹1 demo payment link, `PAY-0002`.
+- Demo outbox entries for `REC-0007` and `PAY-0002` addressed to `zz-verify-batch3@example.test` and `9000000001`. Nothing was really sent.
+
+**Open / for review**
+
+- The ledger reversal for a bounce after clearance is deferred to the ledger-actions batch.
+- `gateway-intent` does not check the link amount against the instalment balance at the desk. The screen sends the selected balance, but the server accepts any amount of ₹1 or more.
+- Bounce penalties and receipt reprint are still not connected.
+- No student has a parent email or phone on record, so every send needs the address typed in.
+
+---
+
+## 28 November 2026 (late night) - Finance Batch 2: approvals on the server
+
+**Scope.** Only Finance Approvals (Account Head > Approvals). Payment and receipt workflows from the first slice were not touched. Nothing is committed.
+
+**What changed (uncommitted)**
+
+- The Approvals page no longer keeps its own copy in the browser. The old browser-stored list (and its demo rows) is gone; the page shows the approval requests stored in PostgreSQL and loads with the rest of the Finance records.
+- Approve, Reject and a new Return action all go through the existing Finance action `decide-approval`. No second approval engine was added. Reject and Return need a reason. The success message appears only after the server confirms. If the server refuses or cannot be reached, the dialog stays open with the reason ("Not approved: ... Nothing was approved.") and nothing on the page changes.
+- The server now enforces the rules (you chose "fail closed"):
+  - approval limits come from the existing `finance_approval_limits` table (category limit first, then the general limit);
+  - a role with no limit cannot approve at all;
+  - nobody can decide their own request;
+  - only pending requests can be decided (a second decision gets a 409);
+  - Finance Assistant cannot decide.
+- Every decision adds a history line on the request (who, role, time, reason, amount, limit) and writes both the Finance audit entry and a `FINANCE_APPROVAL_*` row in `audit_logs`. The page has a History view per request.
+- Closed a back door: a normal Finance save (`PUT /finance/approvals` or `/finance/state`) can still add a new pending request, but it can no longer change or remove a decision (403). "Reset" refuses to run once decided approvals exist.
+- The Approval Rules tab now lists the real limits from PostgreSQL (`GET /finance/approval-limits`, read-only) instead of fixed demo rules.
+- The page text now says what approval really does: approving posts the amount as an outgoing ledger expense (this is the existing server rule and was not changed); payment stays separate.
+- Finance Assistant opening the Approvals address now sees "not available for your role" instead of the workspace.
+
+**Checked in the browser and PostgreSQL**
+
+- I created five clearly labelled test requests through the API (`ZZ-VERIFY-APPROVE`, `-REJECT`, `-RETURN`, `-OVERLIMIT`, `-FAIL`), as agreed.
+- Account Head approved, rejected and returned them on the page. Each was one `POST /api/v1/finance/actions/decide-approval` returning 200, followed by a success message.
+- Approving ₹6,00,000 (over the ₹5,00,000 limit) was refused with 403; the row stayed Pending.
+- A forced network failure showed "could not be reached. Nothing was decided" with no success message and no change.
+- After a full reload every tab showed the server state.
+- Direct API attempts were refused: re-deciding (409), rejecting without a reason (400), flipping a decision through a save (403), and adding a pre-approved row through a save (403).
+- In PostgreSQL, all five test rows have the right status, decider, role and history line. There are five Finance audit entries and five `audit_logs` rows. The existing approved purchase order (`APR-PO-PO-D686E2B5A8`) and its transaction are unchanged.
+
+**Left behind in staging (please confirm)**
+
+- The five `ZZ-VERIFY-*` approval requests, now decided (1 approved, 3 rejected, 1 returned). They cannot be deleted, by design.
+- Approving `ZZ-VERIFY-APPROVE` posted a ₹1 outgoing expense (`TXN-0016`, voucher `PV-0016`). There is no reversal action yet.
+
+**Open / for review**
+
+- Finance Assistant's direct API refusal (403) was proven by the automated test, not on staging. The browser check was paused for approval and did not run.
+- Finance Assistant's collapsed icon sidebar still shows head-only links (Approvals, Payment Vouchers, Settings, Budget and others). The role filter only applies to the expanded menu, and the shared `isFinanceHeadOnlyPath` helper is not used by any route. I left this unchanged because it affects other Finance modules. It needs a route-level guard.
+- Other screens still create Finance approvals only in the browser (the Transport approval bridge, for example). Those requests do not reach this page until those modules are connected.
+- A returned request is closed. The requester raises a new one to resubmit.
+- No screen exists yet to change approval limits; they are edited in the database.
+
+---
+
+## 28 November 2026 (night) - Finance first slice: fee collection on the server
+
+**Scope.** Only the approved first slice: Finance reads from PostgreSQL, desk fee collection is recorded by the server, master configuration is saved per collection. Nothing else in Finance was connected. Nothing is committed.
+
+**What changed (uncommitted)**
+
+- The Finance screens no longer keep their ledger in the browser. On sign-in, Account Head, Finance and Admin roles load the campus ledger from `GET /finance/state`. Nothing is uploaded and nothing is seeded. Other roles get an empty ledger.
+- Desk fee collection goes through the server action `collect-payment`. The server allocates the receipt and transaction numbers, updates the instalment, posts the ledger, day-book and cash-book lines and writes the audit entry. The collector is taken from the signed-in user, not from the browser. Receipts and transactions are never saved from the browser.
+- Fee structures, fee categories, fine rules, bank accounts, POS terminals and the annual budget are saved one collection at a time with `PUT /finance/{collection}`. If the server refuses, the screen shows "Not saved: ..." and reloads the server's records. The success message "Saved to the Finance server." now appears only after the server accepts the change. Three buttons used to say "saved" before the server answered; that is fixed.
+- Not connected yet, so they return an honest error and change nothing: student/parent online payment, activity-fee receipts, cheque settlement, fine waivers, payment links, receipt reprint and send, manual ledger entries, narration edits, reversals, external inflows, voucher actions and the "reset demo data" button (removed).
+- Fixed a bug found during the browser run: the Fee Collection tab showed ₹0 because the server's instalment year is `2026-27` and the screen asks for `2026-2027`. The screen now treats them as the same year.
+- Screen text corrected: Fees page, Settings > General, Fine Rules, payment dialogs and the Account Head header bar no longer say "browser-stored" or "Disconnected".
+
+**Checked in the browser (`accounthead@qmis.edu`) and PostgreSQL**
+
+- Collected Rs 100 (cash, partial) on Demo Child Sharma's overdue transport instalment. Receipt `REC-0007`, transaction `TXN-0015`, voucher `JV-0015`. The instalment became `PARTIALLY_PAID`, with Rs 100 paid. The collector is `accounthead@qmis.edu`. The ledger pair, day-book, cash-book and audit rows were written. A before/after comparison of every collection showed only those collections changed; students, fee set-up, wallets, approvals and vouchers were byte-identical. After a full reload the receipt still showed.
+- Added a test fine rule from Settings. The only request was `PUT /finance/fineRules`; only `fineRules` changed in the database. Then forced the next save to fail with 403: the screen showed "Not saved: Finance write permission required", reloaded, and the rejected rule was not shown or stored. The test rule was removed afterwards, and `fineRules` matches its original empty state.
+- Signed in as the student: the fees page says "Fee information is not available" and offers nothing to pay. No fake success appeared.
+- `npm test` 376/376 (one assertion changed, see below), `vite build` passes, full backend suite unchanged from this morning.
+
+**Left behind in staging (please confirm)**
+
+- A Rs 100 payment on Demo Child Sharma's transport instalment (receipt `REC-0007`). The server has no delete or reversal for it. The instalment still has Rs 9,700 due.
+
+**Open / for review before the next Finance step**
+
+- One frontend test asserted the confirm dialog on the removed "Reset demo data" button. I changed that assertion to check the reset is gone and the page names the Finance server. No test was deleted.
+- Receipt Management still shows fixed demo content next to real receipts ("1,022 receipts", reprint requests RR-012 to RR-014, an activity log). The Dashboard still says "Demonstration finance ledger", and the header period is a fixed "September 2026". These screens are not connected yet.
+- Not exercised in the browser: the blocked actions (reprint, cheque settlement and the others), because the data to trigger them does not exist in staging, and the student payment error, because a student has nothing payable. Both paths are code-only for now.
+- The Annual Budget input sends a save per keystroke (serial, harmless but chatty). Needs a decision: save on blur or a Save button.
+- After a failed save the page asks the server for the ledger twice. Harmless; not yet traced.
+- The `parent@qmis.edu` account lands on an empty "Select Child" page, so the parent fee page could not be reached. That belongs to the Parent/Student module.
+- The Transport and Hostel finance bridges still write the old browser key `school_erp_finance_state_v1`; nothing in the new context reads it. Needs a plan in the Hostel/Transport step.
+- Approvals still use browser storage and demo rows. The agreed plan is to move them to the shared approvals service in the next slice.
+
+---
+
+## 28 November 2026 (evening) - HR gaps closed
+
+**Order agreed:** SOM, Librarian, HR, Finance, Admissions, Exams, Parent/Student, Hostel, then the remaining roles. SOM and Librarian are done; this entry covers HR.
+
+**What changed (uncommitted)**
+
+- HR was already on `/api/v1/hr`. The leftover gaps are closed:
+  - Claim Compensation no longer keeps claims in browser storage or seeds fake claims ("Priya Sharma", "Ravi Kumar"). It uses the HR claims collection. The default staff name "Mr. Anil Kumar" is gone. A failed save shows an error.
+  - Child Concession now picks students from the enrolled-students API instead of reading browser storage, and shows a banner if loading fails.
+  - The HR store no longer writes a browser cache.
+- Many HR actions stamped a fixed demo date (24-09-2026) into records. They now use today's date (notifications, document uploads, attendance status changes, disciplinary and advance approval steps, job openings, candidates, offers, observations, referrals). The "Demo step" comment on advance approvals was removed.
+- Bug found and fixed: after any save, HR tables did not refresh until the page was reloaded. The React Compiler removed the `void tick` refresh trigger. Added `'use no memo'` to the 17 HR files that use it.
+
+**Checked**
+
+- Signed in as `hr@qmis.edu`. Submitted a claim: `hr_records` has `claims` / `CLM-001`. It shows after a reload. Moved it to HOD Endorsed, then HR Verified: the database status changed, and with the fix the table updated without a reload. Child Concession loaded the student list from the API.
+- `npm test` 376/376, `vite build` passes. ESLint on `src/Pages/HR`: only the HR Dashboard's 3 unused-variable errors remain (not touched).
+
+**Still open for HR**
+
+- The first time a brand-new campus loads HR, the store uploads its demo seed data to PostgreSQL. That is existing behaviour and I have not changed it. Needs a decision.
+- Test row left in staging: claim `CLM-001` "LIVE-CHECK Staff" (HR Verified).
+- Communications are still queued stubs (no email/WhatsApp sending).
+
+---
+
+## 28 November 2026 (afternoon) - Star of the Month stores in PostgreSQL
+
+**Role check**
+
+- Regional Director is not in the QMIS role registry (`backend/app/permissions/matrix.py`). The registered roles nearest to it are Director (`director`), Joint Director, and Managing Director. No role was added or renamed.
+
+**What changed (uncommitted)**
+
+- Academic and non-academic Star of the Month nominations no longer use browser storage. They are one record each in the `som-config` collection (`academic-som`, `nonacademic-som`). A failed save shows the server error and does not claim success.
+- The class matrix (`somChecklist.js`) keeps its working copy in memory only. Ratings, checklist, titles, and sign-off still save to `som-matrix` and `som-config`.
+- Teacher, Coordinator, Principal, and Director layouts load both stores when the portal opens.
+
+**Checked**
+
+- Signed in as Teacher. Saved one nomination and one matrix rating. PostgreSQL `ops_records` has `som-config` / `academic-som` and `som-matrix` / `2026|November|Grade 10|A`. After a reload, Star of the Month shows "LIVE-CHECK Student" (1 nomination).
+- Recognition unit tests 7/7. The demo seed is not written into the database.
+
+---
+
+## 28 November 2026 - Librarian screens now read and write PostgreSQL
+
+**What changed (all uncommitted, for review)**
+
+- The Librarian module no longer keeps books, members, loans or requests in the browser. Everything goes through `/api/v1` (`library-books`, `library-members`, `library-issues`, `library-requests`) into `qmis_erp_staging`.
+- Issuing and returning a book go through the server (`POST /library/issues` and `/library/issues/{id}/return`), so the server enforces the borrowing limit (1 for students, 5 for staff) and keeps the available-copies count.
+- Screens converted: Dashboard, Library Management Workspace (catalogue, circulation, history), Add Book, Issue Book, Members list, Book Requests, and the Teacher "Books Borrowed" page (shows only the signed-in teacher's own loans).
+- Made-up numbers were removed: the dashboard's 1,480 titles / 1,250 members / category counts and the "baseline 120" in fines are now calculated from the database.
+- Add Book now saves. Members list was static rows; it is now a real list with search, status filter, paging and a Register Member form.
+- Failures show the server's message. Nothing reports success when the server refused.
+
+**Checked in the browser as the Librarian against PostgreSQL**
+
+- Added a book (new book ID created by the server), registered a member, issued the book, and the second issue to the same student was refused by the server. Returned the book. Database rows and available copies matched at each step, and the Members and Issue Book screens showed the saved rows after a full reload.
+- Test rows left in staging: book "LIVE-CHECK Physics Primer", member "LIVE-CHECK Student", and one returned loan.
+
+**Left out on purpose (API missing, reported rather than faked)**
+
+- Book cover image upload (no endpoint). The upload box was removed from Add Book.
+- The static QR preview on Add Book was removed (it showed the same picture for every book).
+- "Send Reminder" for overdue books was removed from the dashboard; there is no endpoint that sends one, and the old button only claimed an SMS was sent.
+- A teacher cannot raise a book request: the server only lets the library desk write library data, so the page shows the server's refusal.
+- `IssuedBooks.jsx`, `BookList.jsx` and `BookRequests/BookRequests.jsx` are not routed any more; they were not converted.
+
+**Still open**
+
+- About 70 other browser-storage keys across roughly 45 screens (see the key matrix), the Account Head finance screens, and the per-role browser sweep for the remaining roles.
+
+---
+
+## 27 November 2026 (night) - IRUL screens switched onto the API-backed data layer
+
+**What changed (all uncommitted, for review)**
+
+- 79 data modules (HR store, audit, canteen / IT / housekeeping / stationery / joint-director request data, teacher deliverables, attendance data and similar) were switched to the QMIS API-backed versions. Each original was saved first so the change can be reverted. `hrStorage.js` and `frontOfficeStore.js` also moved to the QMIS version because the others depend on their exports.
+- Static audit of 685 screen components: components that can only use local data dropped from 278 to 132. The rest can reach the API but are not yet proven screen by screen.
+- Fixes found while testing in the browser:
+  - HR: every page threw "HR API is not ready" because the IRUL HR layout never loaded the store. `HRLayout.jsx` now loads HR data from the API first and shows a loading or failed state. The old "browser-stored demo data" banner was removed because it is no longer true.
+  - Coordinator, Principal and Teacher layouts now load their timetable, allocation, assignment and online-class data from the API when the portal opens (`createPortalLayout` takes an optional `hydrate` step).
+  - Procurement kept the IRUL request-history timeline and gained the API-backed storage.
+  - `/<role>/activity-monitoring` crashed for every role that has it (a data-shape mismatch in the department breakdown). Fixed.
+- Browser spot checks (first batch of routes only): HR (10), Super Admin (10), Admin (10), Account Head (10).
+  - HR and Super Admin pages load without crashes and read from `/api/v1`.
+  - Account Head budget, approvals and similar finance screens still make no module API calls, so they remain NOT CONNECTED / local.
+  - HR, Account Head and others request `/ops/hk-schedules`, `/ops/shared-inventory` and `/ops/hk-duty-allotments` on load. HR gets 403 for them (role permission, left as is) and the pages still render.
+
+**Still open**
+
+- Full per-screen browser sweep for the other 27 roles and the remaining batches of each role. Only the first batch of four roles was run.
+- Create / read-back / PostgreSQL checks for each swapped module other than Attendance & Leave.
+- Finance (fees, budgets, approvals, accounting) and other screens that still use local data need wiring to the existing finance and collection endpoints.
+- `accountassistant`, `financemanager` and `managing_director` have no users in the database, so they cannot be signed in for a test.
+- The backend suite has 90 failures and 6 errors. Almost all are source-text checks written for the QMIS UI (`*_static.py`, timetable and class-details wiring); they fail the same way before and after today's switch. They need to be reconciled with the IRUL UI, which is a decision for you.
+
+---
+
+## 27 November 2026 (evening) — IRUL Attendance & Leave screen connected to the leave API
+
+### Done
+- The IRUL Attendance & Leave workspace (used by every staff role) now reads and writes leave requests through `/api/v1/leave-requests` instead of local demo data. Own requests come from `box=mine`, requests to decide from `box=received`, and HR/Admin also see `box=all`. Staff attendance rows come from `/hr/attendance` and `/hr/attendance/mine`
+- Apply for Leave files Casual, Sick, Medical or Permission on the server. Leave types the server does not have (Earned, Maternity, Loss of Pay, Comp-Off) and half days show a clear message instead of saving locally
+- Review & Decide follows the server approval chain: the button shows only for the role the request is waiting on (department head first, then HR). After the first approval the page says it was sent to the next level
+- Server requests show their reference (LR-0001, ...) and have no Cancel button, because the server has no cancel; the approver rejects instead
+- Fixed a display bug: the React Compiler (on in `vite.config.js`) cached the lists, so the page kept showing 0 requests after the data arrived. The workspace now opts out of compiler memoisation
+- Checked end to end in the browser against PostgreSQL: Teacher filed LR-0002 (Sick Leave, 12 Jan 2027) through the IRUL form, Principal approved it and it moved to HR, HR approved it, and the server shows it as Approved with HR's remark
+- Frontend `npm test` 376/376, build passes, backend leave tests 25 passed. Nothing committed
+
+### Still open
+- Leave policies, balance ledger, carry-forward, balance adjustments, attendance regularisation, shift setup and biometric data are still local. Balances are worked out in the browser from the server request list
+- About 35 other IRUL screens use the same refresh pattern that the React Compiler breaks, mostly HR pages and shared workspaces such as tasks, stores, gate pass and file room. Each one needs the same opt-out when it is connected to the API
+- Test record LR-0002 (reason starts with "IRUL-UI-CHECK") is in `qmis_erp_staging`
+
+---
+
+## 27 November 2026 (afternoon) — Bring back the IRUL UI on top of the QMIS API layer
+
+### Done
+- Karan reviewed the merged app and asked for the IRUL UI, not the QMIS UI. The IRUL pages, layouts, routes, shared components and auth context were restored from the backup `C:\karan\irul_backup_src_20261127` (backup not changed). `src/services/` stays on the QMIS API clients, which export everything the IRUL screens import (checked file by file)
+- The QMIS-only files stay in place but are not used by the IRUL routes. Nothing was committed
+- Small fixes in `src/services/` so the QMIS clients also load outside Vite, as the IRUL versions did: explicit `.js` on relative imports, a safe `import.meta.env` read, `sessionStorage` guards, and API sign-in defaulting on only in the browser. In the browser this changes nothing (`.env` sets `VITE_USE_API_AUTH=true`)
+- Checked in the browser: sign-in through the IRUL form calls `POST /auth/login` on the backend and lands on the right home page (Principal, Super Admin). Five roles were swept page by page (Principal, Super Admin, Account Head, HR, Teacher; 214 pages) with no crashes and no failed API calls
+- Vite build passes; frontend `npm test` 376/376
+
+### Still open
+- Most IRUL screens still read local demo data, not the API. In the sweep only a handful of pages made data calls (announcements, gate pass, approvals, user creation, extra class). Account Head, HR and most Teacher and Principal screens use local data files such as `attendanceLeaveData.js` and `feesManagementData.js`, so their data is not saved to PostgreSQL yet
+- Static check: 238 of 386 IRUL page folders import the API layer somewhere; 119 more have a QMIS version that is API-backed and can be used as the reference; 29 have no API reference in either codebase
+- The Super Admin dashboard banner says "Live campus command snapshot (PostgreSQL)" but the page makes no data calls
+- Backend static frontend checks (`test_frontend_*_static.py`): 57 failed, 6 errors, because they assert QMIS fixes that the IRUL pages do not have yet. They are the checklist for connecting the screens; not changed
+- Not yet swept in the browser: Coordinator, Director, Admin, front office, PRO, auditors, operations roles
+
+---
+
 ## 27 November 2026 — Connect the frontend to the full QMIS backend API (PostgreSQL `qmis_erp_staging`)
 
 ### Done

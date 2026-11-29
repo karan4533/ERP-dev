@@ -1,4 +1,4 @@
-import { apiRequest } from './apiClient'
+import { apiRequest } from './apiClient.js'
 
 /**
  * Resolve a Google Maps share/place URL to latitude & longitude via the backend

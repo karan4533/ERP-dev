@@ -1,5 +1,5 @@
-import { HR_KEYS } from '../Pages/HR/domain/hrStorage'
-import { apiRequest, getAccessToken, getApiBaseUrl } from './apiClient'
+import { HR_KEYS } from '../Pages/HR/domain/hrStorage.js'
+import { apiRequest, getAccessToken, getApiBaseUrl } from './apiClient.js'
 
 const LIST_BY_KEY = {
     [HR_KEYS.documents]: 'documents',

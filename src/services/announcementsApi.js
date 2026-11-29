@@ -1,4 +1,4 @@
-import { apiRequest, getAccessToken, isApiAnnouncementsEnabled } from './apiClient'
+import { apiRequest, getAccessToken, isApiAnnouncementsEnabled } from './apiClient.js'
 
 /** True when announcements come from the server (never the browser). */
 export const canUseAnnouncementsApi = () => isApiAnnouncementsEnabled() && Boolean(getAccessToken())

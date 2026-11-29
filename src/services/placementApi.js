@@ -1,4 +1,4 @@
-import { apiRequest } from './apiClient'
+import { apiRequest } from './apiClient.js'
 
 export async function listPendingPlacementApi() {
     const rows = await apiRequest('/students/pending-placement')

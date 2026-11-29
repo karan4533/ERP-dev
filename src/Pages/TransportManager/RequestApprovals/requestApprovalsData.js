@@ -1,19 +1,19 @@
-import { liveArray } from '../../../Common/RBAC/liveArray'
-import { usesCampusApiForKey } from '../../../services/campusJsonStore'
-import { decideTransportApprovalApi } from '../../../services/opsWorkflowsApi'
-import { getTransportRows, hydrateTransportRows, nextPrefixedId, saveTransportRows } from '../transportCampus'
+import { liveArray } from '../../../Common/RBAC/liveArray.js'
+import { usesCampusApiForKey } from '../../../services/campusJsonStore.js'
+import { decideTransportApprovalApi } from '../../../services/opsWorkflowsApi.js'
+import { getTransportRows, hydrateTransportRows, nextPrefixedId, saveTransportRows } from '../transportCampus.js'
 import {
     getMaintenanceRecords,
     hydrateMaintenanceRecordsFromApi,
-} from '../VehicleMaintenance/vehicleMaintenanceData'
+} from '../VehicleMaintenance/vehicleMaintenanceData.js'
 import {
     getDriverFuelRequests,
     hydrateDriverFuelRequestsFromApi,
-} from '../../Driver/FuelRequest/fuelRequestData'
+} from '../../Driver/FuelRequest/fuelRequestData.js'
 import {
     getDriverMaintenanceRequests,
     hydrateDriverMaintenanceRequestsFromApi,
-} from '../../Driver/MaintenanceRequest/maintenanceRequestData'
+} from '../../Driver/MaintenanceRequest/maintenanceRequestData.js'
 
 export const REQUEST_STATUSES = [
     'Pending',
@@ -228,7 +228,6 @@ const mergeByRequestId = (baseRows, extraRows) => {
         const key = String(row.id || row.requestId || '').trim()
         if (!key) return
         const prev = map.get(key) || {}
-        // Later list wins on conflicts (call with driver first, approvals second).
         map.set(key, {
             ...prev,
             ...row,
@@ -327,7 +326,6 @@ function mergeVehicleMaintenanceIntoApprovals(approvals) {
 }
 
 export function getMaintenanceRequests() {
-    // Driver rows first; approval-collection status must win after TM/Principal decisions.
     const fromDriver = getDriverMaintenanceRequests().map(mapDriverMaintenanceToApproval)
     const fromApprovals = maintenanceRows(mergeVehicleMaintenanceIntoApprovals(getTransportApprovalRequests()))
     return mergeByRequestId(fromDriver, fromApprovals)
@@ -347,7 +345,6 @@ export function getFuelRequests() {
         requestedQuantity: row.requestedQuantity || '',
         status: row.status || 'Pending',
     }))
-    // Approvals last so "Awaiting Principal" / Rejected is not overwritten by driver Pending.
     return mergeByRequestId(fromDriver, fromApprovals)
 }
 
@@ -389,7 +386,6 @@ export async function syncApprovalFromVehicleMaintenance(record) {
         (row) => String(row.linkedServiceId || '').trim() === String(mapped.linkedServiceId || '').trim()
             || String(row.id || row.requestId || '').trim() === mapped.requestId
     )
-    // Do not overwrite Principal / TM workflow status when syncing schedule edits.
     if (existing?.status && ['Awaiting Principal', 'Approved', 'Rejected', 'Completed'].includes(existing.status)) {
         return upsertApprovalRequest({
             ...mapped,
@@ -433,7 +429,6 @@ const mapWorkflowToDriverFuelStatus = (status) => {
     const value = String(status || '').trim().toLowerCase()
     if (value === 'rejected') return 'Rejected'
     if (value === 'approved' || value === 'completed') return 'Approved'
-    // Still open in TM/Principal workflow — keep Pending on the driver list.
     return 'Pending'
 }
 
@@ -445,7 +440,6 @@ const mapWorkflowToDriverMaintenanceStatus = (status) => {
     return 'Pending'
 }
 
-/** Keep Driver Fuel / Maintenance collections in sync when TM decides. */
 async function syncLinkedDriverRequestStatus(row, status) {
     const id = String(row?.id || row?.requestId || '').trim()
     if (!id) return { success: true }
@@ -491,10 +485,6 @@ async function syncLinkedDriverRequestStatus(row, status) {
     return { success: true }
 }
 
-/**
- * API mode: the server checks the stage (Transport Manager first, Principal final), stamps who decided,
- * and updates the driver's own fuel / maintenance request in the same save.
- */
 async function decideTransportApprovalOnServer(row, { decision, remark }) {
     const action = String(decision || '').toLowerCase()
     if (!['approve', 'reject'].includes(action)) return { success: false, message: 'Unknown decision.' }
@@ -504,7 +494,6 @@ async function decideTransportApprovalOnServer(row, { decision, remark }) {
             (item) => String(item.id || item.requestId || '').trim() === id
         )
         if (!stored) {
-            // Driver request not yet mirrored into the approvals list: add it (as Pending) before deciding.
             const { result } = await persistApprovalRow({ ...row, id, requestId: id, status: 'Pending' })
             if (result?.success === false) {
                 return { success: false, message: result.message || 'Could not add the request to the approvals list.' }
@@ -544,18 +533,12 @@ function resolveApprovalRow(requestId) {
         (row) => String(row.id || row.requestId || '').trim() === id
     )
     if (stored) return { ...stored }
-    // Fall back to merged driver/TM views, then persist into approvals on decide.
     const merged = [...getMaintenanceRequests(), ...getFuelRequests()].find(
         (item) => String(item.id || item.requestId) === id
     )
     return merged ? { ...merged } : null
 }
 
-/**
- * Transport Manager decision:
- * - Approve → Awaiting Principal (not final)
- * - Reject → Rejected
- */
 export async function updateApprovalRequestStatus(requestId, status, remark = '') {
     const normalized = String(status || '').trim()
     const lower = normalized.toLowerCase()
@@ -573,10 +556,6 @@ export async function updateApprovalRequestStatus(requestId, status, remark = ''
     return row
 }
 
-/**
- * @param {'approve'|'reject'} decision
- * @param {'transport-manager'|'principal'} actor
- */
 export async function decideTransportApproval(requestId, { decision, actor, remark = '' } = {}) {
     const row = resolveApprovalRow(requestId)
     if (!row) return { success: false, message: 'Request not found.' }
@@ -592,7 +571,6 @@ export async function decideTransportApproval(requestId, { decision, actor, rema
     const commitDecision = async (nextStatus, extras = {}) => {
         Object.assign(row, extras, {
             status: nextStatus,
-            // Normalize fuel fields so Principal / Finance screens can read them.
             requestDate: row.requestDate || row.requestedDate || '',
             requestedDate: row.requestedDate || row.requestDate || '',
             reportedBy: row.reportedBy || row.driverName || '',
@@ -698,6 +676,6 @@ export async function hydrateTransportApprovalRequestsFromApi() {
         hydrateDriverMaintenanceRequestsFromApi(),
     ])
 }
-/** Prefer getters after hydrate — empty in API mode via getTransportRows. */
+
 export const MAINTENANCE_REQUESTS = liveArray(getMaintenanceRequests)
 export const FUEL_REQUESTS = liveArray(getFuelRequests)

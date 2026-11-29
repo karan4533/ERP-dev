@@ -29,6 +29,7 @@ import {
     findingSeverityBadgeColor,
 } from './dashboardData'
 import { loadLiveSuperAdminDashboard } from './liveDashboardLoader'
+import { IntegrationNotice, RatingBadge } from '../../../Common/ui'
 
 const KPI_ICONS = {
     students: GraduationCap,
@@ -363,6 +364,16 @@ const Dashboard = () => {
 
     return (
         <section className='space-y-6'>
+            <IntegrationNotice
+                state={snap?.source === 'api' ? 'live' : 'demo'}
+                title={snap?.source === 'api' ? 'Live campus command snapshot (PostgreSQL)' : 'Local browser snapshot'}
+                description={
+                    snap?.source === 'api'
+                        ? `Aggregated directly from Finance, Students, HR, Approvals, Audit Findings, Transport and Inventory APIs · as of ${snap?.asOf || 'today'}.`
+                        : 'Sign in with API auth to load live institutional totals from PostgreSQL.'
+                }
+            />
+
             <div className='relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0C1E5B] via-[#1A2F8F] to-[#515DEF] p-6 sm:p-8 text-white shadow-xl'>
                 <div className='absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/3 blur-2xl' />
                 <div className='relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6'>
@@ -452,9 +463,12 @@ const Dashboard = () => {
                                         </div>
                                         <h4 className='text-sm font-semibold text-[#1E1E1E] truncate'>{dept.department}</h4>
                                     </div>
-                                    <span className={`inline-flex shrink-0 px-2 py-1 rounded-lg text-xs font-semibold ${DEPARTMENT_STATUS_COLORS[dept.status] || 'bg-[#66708533] text-[#667085]'}`}>
-                                        {dept.status}
-                                    </span>
+                                    <div className='flex items-center gap-1.5 flex-wrap justify-end'>
+                                        {dept.totalAudits > 0 ? <RatingBadge score={dept.compliance} /> : null}
+                                        <span className={`inline-flex shrink-0 px-2 py-0.5 rounded-lg text-xs font-semibold ${DEPARTMENT_STATUS_COLORS[dept.status] || 'bg-[#66708533] text-[#667085]'}`}>
+                                            {dept.status}
+                                        </span>
+                                    </div>
                                 </div>
                                 <div className='space-y-3'>
                                     <div>

@@ -1,11 +1,11 @@
-import { getDrivers, hydrateDriversFromApi } from '../TransportManager/DriverManagement/driverManagementData'
-import { getVehicles, hydrateVehiclesFromApi } from '../TransportManager/VehicleManagement/vehicleManagementData'
-import { getRoutes, hydrateRoutesFromApi } from '../TransportManager/RouteManagement/routeManagementData'
+import { getDrivers, hydrateDriversFromApi } from '../TransportManager/DriverManagement/driverManagementData.js'
+import { getVehicles, hydrateVehiclesFromApi } from '../TransportManager/VehicleManagement/vehicleManagementData.js'
+import { getRoutes, hydrateRoutesFromApi } from '../TransportManager/RouteManagement/routeManagementData.js'
 import {
     getStudentTransports,
     hydrateStudentTransportsFromApi,
-} from '../TransportManager/StudentTransport/studentTransportData'
-import { getDuties, hydrateDutiesFromApi } from '../TransportManager/AssignDuty/assignDutyData'
+} from '../TransportManager/StudentTransport/studentTransportData.js'
+import { getDuties, hydrateDutiesFromApi } from '../TransportManager/AssignDuty/assignDutyData.js'
 
 const plateKey = (value) => String(value || '').replace(/[\s-]/g, '').toUpperCase()
 
