@@ -1,7 +1,8 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
-import { getExtraClassById } from './extraClassData'
+import { getExtraClassById, hydrateExtraClassesFromApi, subscribeExtraClasses } from './extraClassData'
+import { canUseAcademicsApi } from '../../../services/academicsApi'
 
 const Section = ({ title, children }) => (
     <div className='bg-white rounded-2xl shadow-md p-4'>
@@ -22,7 +23,21 @@ const Field = ({ label, value }) => (
 const ViewExtraClass = () => {
     const { id } = useParams()
     const navigate = useNavigate()
-    const record = getExtraClassById(id)
+    const [record, setRecord] = useState(() => getExtraClassById(id))
+    const [loading, setLoading] = useState(() => canUseAcademicsApi())
+    const [loadError, setLoadError] = useState('')
+
+    useEffect(() => {
+        const unsubscribe = subscribeExtraClasses(() => setRecord(getExtraClassById(id)))
+        hydrateExtraClassesFromApi()
+            .then(() => setLoadError(''))
+            .catch((err) => setLoadError(err?.message || 'Could not load this extended class.'))
+            .finally(() => {
+                setRecord(getExtraClassById(id))
+                setLoading(false)
+            })
+        return unsubscribe
+    }, [id])
 
     return (
         <section className='space-y-6'>
@@ -39,7 +54,9 @@ const ViewExtraClass = () => {
 
             {!record ? (
                 <div className='bg-white rounded-2xl shadow-md p-8 text-center text-[#667085]'>
-                    Extended class record not found or could not be loaded.
+                    {loading
+                        ? 'Loading extended class…'
+                        : loadError || 'Extended class record not found or could not be loaded.'}
                 </div>
             ) : (
                 <>

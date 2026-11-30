@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import DatePicker from 'react-datepicker'
 import 'react-datepicker/dist/react-datepicker.css'
@@ -7,18 +7,41 @@ import Dropdown from '../../../Common/CommonComponents/Dropdown'
 import ExportModal from '../../../Common/CommonComponents/ExportModal'
 import EditRequestModal from '../../../Common/CommonComponents/EditRequestModal'
 import DeleteRequestModal from '../../../Common/CommonComponents/DeleteRequestModal'
-import { EXTRA_CLASSES, SUBJECTS, CLASSES, SECTIONS } from './extraClassData'
+import {
+    getExtraClasses,
+    hydrateExtraClassesFromApi,
+    subscribeExtraClasses,
+    SUBJECTS,
+    CLASSES,
+    SECTIONS,
+} from './extraClassData'
+import { canUseAcademicsApi } from '../../../services/academicsApi'
 import { useAuth } from '../../../context/AuthContext'
 import { canRoleDelete } from '../../../Common/RBAC/actionPermissions'
 
 const ExtraClass = () => {
     const { role } = useAuth()
     const canDelete = canRoleDelete(role)
+    const [classesList, setClassesList] = useState(getExtraClasses)
+    const [loading, setLoading] = useState(() => canUseAcademicsApi())
+    const [loadError, setLoadError] = useState('')
     const [fromDate, setFromDate] = useState(new Date())
     const [toDate, setToDate] = useState(new Date())
     const [exportModal, setExportModal] = useState(false)
     const [editRequestModal, setEditRequestModal] = useState(false)
     const [deleteRequestModal, setDeleteRequestModal] = useState(false)
+
+    useEffect(() => {
+        const unsubscribe = subscribeExtraClasses(() => setClassesList(getExtraClasses()))
+        hydrateExtraClassesFromApi()
+            .then(() => setLoadError(''))
+            .catch((err) => setLoadError(err?.message || 'Could not load extended classes.'))
+            .finally(() => {
+                setClassesList(getExtraClasses())
+                setLoading(false)
+            })
+        return unsubscribe
+    }, [])
 
     return (
         <section>
@@ -118,6 +141,12 @@ const ExtraClass = () => {
                     </select>
                     <span className='text-sm font-normal text-[#515DEF]'>Entries Per Page</span>
                 </div>
+                {loading && <p className='text-sm text-[#667085] my-2'>Loading extended classes…</p>}
+                {loadError && (
+                    <p role='alert' className='text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-4 py-2 my-2'>
+                        {loadError}
+                    </p>
+                )}
                 <div className='relative overflow-x-auto'>
                     <table className='w-full text-sm text-left rtl:text-right'>
                         <thead className='text-xs bg-[#EDEEF5] whitespace-nowrap rounded-lg'>
@@ -135,7 +164,7 @@ const ExtraClass = () => {
                             </tr>
                         </thead>
                         <tbody>
-                            {EXTRA_CLASSES.map((record) => (
+                            {classesList.map((record) => (
                                 <tr key={record.id} className='border-b text-[#667085] border-[#f2f4f7] hover:bg-[#f2f4f7] rounded-lg'>
                                     <td className='px-2 py-4 font-medium text-[#1E1E1E] rounded-s-lg'>{record.extraClassId}</td>
                                     <td className='px-2 py-4 font-medium text-[#1E1E1E]'>{record.subject}</td>
@@ -173,7 +202,7 @@ const ExtraClass = () => {
 
             <div className='flex justify-between items-center px-4 mt-4'>
                 <p className='text-sm font-medium text-[#515DEF]'>
-                    Showing 1 to {EXTRA_CLASSES.length} of {EXTRA_CLASSES.length} entries
+                    Showing 1 to {classesList.length} of {classesList.length} entries
                 </p>
                 <div className='flex justify-center gap-x-2 flex-wrap'>
                     <button type='button' className='size-8 flex justify-center items-center p-2 bg-white text-[#515DEF] border border-[#E2E8F0] hover:bg-[#515DEF] hover:text-white rounded-full cursor-pointer'>

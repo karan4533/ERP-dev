@@ -1,7 +1,13 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Clock, Check } from 'lucide-react'
-import { getExtraClassById, updateExtraClassStatus } from './extraClassData'
+import {
+    getExtraClassById,
+    hydrateExtraClassesFromApi,
+    subscribeExtraClasses,
+    updateExtraClassStatus,
+} from './extraClassData'
+import { canUseAcademicsApi } from '../../../services/academicsApi'
 
 const Section = ({ title, children }) => (
     <div className='bg-white rounded-2xl shadow-md p-4'>
@@ -33,15 +39,35 @@ const ViewExtraClass = ({ listPath = null }) => {
     )
 
     const [record, setRecord] = useState(() => getExtraClassById(id))
+    const [loading, setLoading] = useState(() => canUseAcademicsApi())
+    const [loadError, setLoadError] = useState('')
     const [isConducting, setIsConducting] = useState(false)
     const [notes, setNotes] = useState('')
+    const [actionError, setActionError] = useState('')
 
-    const handleConduct = (e) => {
+    useEffect(() => {
+        const unsubscribe = subscribeExtraClasses(() => setRecord(getExtraClassById(id)))
+        hydrateExtraClassesFromApi()
+            .then(() => setLoadError(''))
+            .catch((err) => setLoadError(err?.message || 'Could not load this extended class.'))
+            .finally(() => {
+                setRecord(getExtraClassById(id))
+                setLoading(false)
+            })
+        return unsubscribe
+    }, [id])
+
+    const handleConduct = async (e) => {
         e.preventDefault()
         if (!record) return
-        updateExtraClassStatus(record.id, 'Received & Conducted', notes)
-        setRecord(getExtraClassById(id))
-        setIsConducting(false)
+        setActionError('')
+        try {
+            await updateExtraClassStatus(record.id, 'Received & Conducted', notes)
+            setRecord(getExtraClassById(id))
+            setIsConducting(false)
+        } catch (err) {
+            setActionError(err?.message || 'Could not record the session. Please try again.')
+        }
     }
 
     return (
@@ -102,9 +128,17 @@ const ViewExtraClass = ({ listPath = null }) => {
                 </div>
             )}
 
+            {actionError && (
+                <p role='alert' className='text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-4 py-2'>
+                    {actionError}
+                </p>
+            )}
+
             {!record ? (
                 <div className='bg-white rounded-2xl shadow-md p-8 text-center text-[#667085]'>
-                    Extended class record not found or could not be loaded.
+                    {loading
+                        ? 'Loading extended class…'
+                        : loadError || 'Extended class record not found or could not be loaded.'}
                 </div>
             ) : (
                 <>

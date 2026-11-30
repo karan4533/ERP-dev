@@ -15,6 +15,7 @@ New days go at the top. Older days stay below so the history is in one file.
 **What changed**
 
 - **Academic module.** Checked on its own. Backend academic suites: 99 passed, 0 failed, 12 skipped. Frontend: 380 passed, 0 failed. Fixed one failing check: the restored `CA-05` marker comment in `teacherAllocationData.js` (a failed load must not be treated as an empty list, which would wipe data on save). The timetable change panel was kept enabled, as you chose.
+- **Extended class connected to the server (uncommitted).** Extended class (teacher, principal and coordinator) was a fixed sample list with browser-only status changes, and the Save Changes button did nothing. Create now saves to `extra-classes` on the server with the server's validation messages. The list and view screens load from the server and show load errors. "Mark as Conducted" saves to the server. Coordinator pages use the same code, and the coordinator add page returns to the coordinator list. Edit and Delete are still placeholders (no edit route, and the delete button only opens the request dialog).
 - **Push to GitHub.** After the checks passed, the whole working tree was committed as `e04eb35` and pushed to a new branch, `wip/2026-11-29-working-tree`, on `karan4533/ERP-dev`. The remote commit matches the local one. `main` was not touched.
 - **Admission (first attempt, not valid).** A test student, Mahavishnu (class X), went through `AE-0004` and `ADM-0004`, but through browser-console API calls with the fee set to 0 and no parent or student login. That was not the real screen flow, because the admission screens were saving to browser storage only. `ADM-0004` is that console record and is still in the staging database.
 - **Admission screens connected to the server (uncommitted).** With the API on, admissions now come from and go to PostgreSQL; browser storage is used only when the API is off.
@@ -33,12 +34,14 @@ New days go at the top. Older days stay below so the history is in one file.
 
 **Still open**
 
+- **Extended class live check not run.** The Principal and Director staff accounts are still on the temporary password (forced change on first sign-in), so the screen run could not be done without changing a client password. The browser was signed in as a Front Office user. Needs a sign-in as a Principal or Director, or an approved password change.
 - **Public repository exposure (needs your decision).** The GitHub repository is public. `main` already contains the client credentials review spreadsheet and two staff-login scripts (`backend/scripts/provision_queen_mira_staff_logins.py`, `backend/scripts/export_staff_credentials_xlsx.py`). The pushed branch may contain staff contact details. A check of those contents was blocked and was not retried. Please review and decide whether to remove or make the repository private.
 - **Demo numbers shown for real students.** The Student Database profile (fees "Paid", attendance 95%, academic 90.7%) and the student and parent dashboards (attendance 97.8%, assignments, ₹0 fee balance, schedule, scores) still show built-in demo values for a newly enrolled student. They are not real data. The student profile also falls back to the first student when an id is not found. Needs its own task to connect to real attendance, fees and marks.
 - **Paying a registration fee for a not-yet-enrolled student.** The server enrols only with a zero fee, a Finance waiver, or a settled Finance receipt. Fee Collection lists only enrolled students, so there is no screen yet to collect a real registration fee before enrolment; today Finance can only waive it.
 - **Test records on staging.** `ADM-0004` (console record, Mahavishnu) and `ADM-0005` (Mahavishnu ScreenTest, with parent and student test logins) exist. Nothing was deleted. Say if you want them removed.
 - **Enquiry Convert** puts the whole enquiry name into First name; there is no name-splitting rule yet.
 - **Committed and pushed** to `wip/2026-11-29-working-tree` on `karan4533/ERP-dev` (not `main`). The client credentials spreadsheet at the repo root was deliberately left out.
+- **Timesheet.** `Timesheet_Santo_stable.xlsx` (sheet `Oct 26`) filled for the weekdays 25, 26, 27 and 30 November. Saturday and Sunday are left out, including the earlier Saturday 21 November row. Each logged day is 8 hours.
 - **Stale Accounting header copy.** Unchanged from 29 November.
 - **TXN-0018 backfill.** Unchanged from 29 November. Needs approval.
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import DatePicker from 'react-datepicker'
 import 'react-datepicker/dist/react-datepicker.css'
@@ -7,7 +7,16 @@ import Dropdown from '../../../Common/CommonComponents/Dropdown'
 import ExportModal from '../../../Common/CommonComponents/ExportModal'
 import EditRequestModal from '../../../Common/CommonComponents/EditRequestModal'
 import DeleteRequestModal from '../../../Common/CommonComponents/DeleteRequestModal'
-import { getExtraClasses, updateExtraClassStatus, SUBJECTS, CLASSES, SECTIONS } from './extraClassData'
+import {
+    getExtraClasses,
+    hydrateExtraClassesFromApi,
+    subscribeExtraClasses,
+    updateExtraClassStatus,
+    SUBJECTS,
+    CLASSES,
+    SECTIONS,
+} from './extraClassData'
+import { canUseAcademicsApi } from '../../../services/academicsApi'
 import { useAuth } from '../../../context/AuthContext'
 import { canRoleDelete } from '../../../Common/RBAC/actionPermissions'
 
@@ -26,6 +35,21 @@ const ExtraClass = ({ canCreate = true, listPath = null, addPath = null }) => {
     const effectiveAddPath = addPath || `${basePath}/add`
 
     const [classesList, setClassesList] = useState(getExtraClasses)
+    const [loading, setLoading] = useState(() => canUseAcademicsApi())
+    const [loadError, setLoadError] = useState('')
+    const [actionError, setActionError] = useState('')
+
+    useEffect(() => {
+        const unsubscribe = subscribeExtraClasses(() => setClassesList(getExtraClasses()))
+        hydrateExtraClassesFromApi()
+            .then(() => setLoadError(''))
+            .catch((err) => setLoadError(err?.message || 'Could not load extended classes.'))
+            .finally(() => {
+                setClassesList(getExtraClasses())
+                setLoading(false)
+            })
+        return unsubscribe
+    }, [])
     const [searchTerm, setSearchTerm] = useState('')
     const [selectedSubject, setSelectedSubject] = useState('')
     const [selectedClass, setSelectedClass] = useState('')
@@ -64,13 +88,18 @@ const ExtraClass = ({ canCreate = true, listPath = null, addPath = null }) => {
         return matchesSearch && matchesSubject && matchesClass && matchesSection
     })
 
-    const handleConfirmReceive = (e) => {
+    const handleConfirmReceive = async (e) => {
         e.preventDefault()
         if (!receiveModalItem) return
-        const updated = updateExtraClassStatus(receiveModalItem.id, 'Received & Conducted', receiveNotes)
-        setClassesList(updated)
-        setReceiveModalItem(null)
-        setReceiveNotes('')
+        setActionError('')
+        try {
+            const updated = await updateExtraClassStatus(receiveModalItem.id, 'Received & Conducted', receiveNotes)
+            setClassesList(updated)
+            setReceiveModalItem(null)
+            setReceiveNotes('')
+        } catch (err) {
+            setActionError(err?.message || 'Could not mark the class as conducted. Please try again.')
+        }
     }
 
     return (
@@ -199,6 +228,19 @@ const ExtraClass = ({ canCreate = true, listPath = null, addPath = null }) => {
                     </div>
                 </div>
 
+                {loading && (
+                    <p className='text-sm text-[#667085] my-2'>Loading extended classes…</p>
+                )}
+                {loadError && (
+                    <p role='alert' className='text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-4 py-2 my-2'>
+                        {loadError}
+                    </p>
+                )}
+                {actionError && !receiveModalItem && (
+                    <p role='alert' className='text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-4 py-2 my-2'>
+                        {actionError}
+                    </p>
+                )}
                 <div className='relative overflow-x-auto'>
                     <table className='w-full text-sm text-left rtl:text-right'>
                         <thead className='text-xs bg-[#EDEEF5] whitespace-nowrap rounded-lg'>
@@ -307,6 +349,11 @@ const ExtraClass = ({ canCreate = true, listPath = null, addPath = null }) => {
                         </div>
 
                         <form onSubmit={handleConfirmReceive} className='space-y-4'>
+                            {actionError && (
+                                <p role='alert' className='text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-2'>
+                                    {actionError}
+                                </p>
+                            )}
                             <div>
                                 <label className='text-xs font-semibold text-slate-700 block mb-1'>
                                     Session Notes & Completion Feedback
