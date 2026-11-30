@@ -18,8 +18,19 @@ import {
     getStudentDisplayName,
 } from '../../../Admin/FrontOffice/AdminssionList/admissionListData'
 import { useAuth } from '../../../../context/AuthContext'
+import { isApiAdmissionsEnabled } from '../../../../services/apiClient'
+import AdmissionFeeWaivers from '../../Referrals/AdmissionFeeWaivers'
 
+/**
+ * With the server connected, admissions are cleared by Finance on the server (zero fee, settled receipt or a
+ * recorded waiver), so this tab shows the server queue. The browser-only "collect fee and enrol" flow below
+ * is kept for the offline demo only: it would fabricate a receipt that the server never sees.
+ */
 export default function AdmissionClearancesTab() {
+    return isApiAdmissionsEnabled() ? <AdmissionFeeWaivers /> : <LocalAdmissionClearancesTab />
+}
+
+function LocalAdmissionClearancesTab() {
     const { name: authName, email: authEmail } = useAuth()
     const [admissions, setAdmissions] = useState(() => getAllAdmissions())
     const [search, setSearch] = useState('')

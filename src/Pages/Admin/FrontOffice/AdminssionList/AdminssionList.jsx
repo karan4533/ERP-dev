@@ -23,6 +23,8 @@ import {
     getAdmissionViewPath,
     getAllAdmissions,
     getStudentDisplayName,
+    hydrateAdmissionsFromApi,
+    isAdmissionServerBacked,
 } from './admissionListData'
 import { getAddAdmissionPath, isAdminFrontOfficePath } from '../AdmissionEnquiry/admissionEnquiryData'
 
@@ -33,7 +35,10 @@ const AdminssionList = () => {
     const draftKey = getAdmissionDraftKey(pathname, 'new')
     const [urlParams, setUrlParams] = useSearchParams()
     const initialTableState = parseTableState(urlParams)
+    const serverBacked = isAdmissionServerBacked()
     const [records, setRecords] = useState(() => getAllAdmissions())
+    const [loading, setLoading] = useState(serverBacked)
+    const [loadError, setLoadError] = useState('')
     const [search, setSearch] = useState(initialTableState.query)
     const [status, setStatus] = useState(initialTableState.filters.status || '')
     const [fromDate, setFromDate] = useState(initialTableState.filters.fromDate || '')
@@ -66,31 +71,57 @@ const AdminssionList = () => {
         setPage(1)
     }
 
-    const refresh = () => setRecords(getAllAdmissions())
+    const refresh = () => setRecords([...getAllAdmissions()])
 
-    const confirmPendingAction = () => {
+    // With the server connected, the list always comes from the database, never from browser storage.
+    useEffect(() => {
+        if (!serverBacked) return undefined
+        let cancelled = false
+        hydrateAdmissionsFromApi()
+            .then((rows) => {
+                if (cancelled) return
+                setRecords(Array.isArray(rows) ? rows : [])
+                setLoadError('')
+            })
+            .catch((error) => {
+                if (!cancelled) setLoadError(error?.message || 'Could not load admissions from the server.')
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false)
+            })
+        return () => { cancelled = true }
+    }, [serverBacked])
+
+    const confirmPendingAction = async () => {
         if (!pendingAction) return
         const { type, record } = pendingAction
 
         if (type === 'delete') {
-            deleteAdmission(record.id)
-            refresh()
+            const removed = deleteAdmission(record.id)
             setPendingAction(null)
+            if (!removed.success) {
+                toast.error(removed.message)
+                return
+            }
+            refresh()
             toast.success('Admission removed from this browser.')
             return
         }
 
-        const result = enrollAdmissionAsStudent(record.id)
+        const result = await enrollAdmissionAsStudent(record.id)
+        setPendingAction(null)
         if (!result.success) {
             toast.error(result.message)
-            setPendingAction(null)
             return
         }
         refresh()
-        setPendingAction(null)
-        if (result.parentCreated) toast.success(`${getStudentDisplayName(record)} enrolled. Parent account created.`)
-        else if (result.parentMapped) toast.success(`${getStudentDisplayName(record)} enrolled and linked to an existing parent.`)
-        else toast.success(`${getStudentDisplayName(record)} enrolled as a student.`)
+        const name = getStudentDisplayName(record)
+        const code = result.studentCode ? ` (${result.studentCode})` : ''
+        const parts = [`${name}${code} enrolled`]
+        if (result.parentCreated) parts.push('parent login created')
+        else if (result.parentMapped) parts.push('linked to an existing parent login')
+        if (result.studentLoginCreated) parts.push('student login created')
+        toast.success(`${parts.join('. ')}.`)
     }
 
     const columns = [
@@ -130,11 +161,19 @@ const AdminssionList = () => {
                 ) : null}
             />
 
-            <IntegrationNotice
-                state='demo'
-                title='Browser-stored admission records'
-                description='Records, enrolment and parent mapping are local demo workflows. Production submission, document verification, payment and identity checks require backend APIs.'
-            />
+            {!serverBacked && (
+                <IntegrationNotice
+                    state='demo'
+                    title='Browser-stored admission records'
+                    description='Records, enrolment and parent mapping are local demo workflows. Production submission, document verification, payment and identity checks require backend APIs.'
+                />
+            )}
+            {loadError && (
+                <p role='alert' className='rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700'>{loadError}</p>
+            )}
+            {loading && !loadError && (
+                <p role='status' className='rounded-lg border border-[var(--erp-line)] bg-white px-4 py-3 text-sm text-[var(--erp-muted)]'>Loading admissions from the server…</p>
+            )}
 
             <div className='overflow-hidden rounded-[var(--erp-radius-surface)] border border-[var(--erp-line)] bg-white'>
                 <DataToolbar
@@ -186,7 +225,7 @@ const AdminssionList = () => {
                                         <span className='inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 text-xs font-semibold text-emerald-700'>
                                             <GraduationCap aria-hidden='true' size={14} /> Enrolled
                                         </span>
-                                    ) : record.status === 'Pending Finance Approval' ? (
+                                    ) : record.status === 'Pending Finance Approval' && !serverBacked ? (
                                         <button
                                             type='button'
                                             onClick={() => toast.info('Awaiting fee payment and clearance from Finance before final enrollment.')}
@@ -204,9 +243,11 @@ const AdminssionList = () => {
                                             <GraduationCap aria-hidden='true' size={14} /> Enrol
                                         </button>
                                     )}
-                                    <button type='button' onClick={() => setPendingAction({ type: 'delete', record })} className='inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#F4433655] px-3 text-xs font-semibold text-[#B42318]'>
-                                        <Trash2 aria-hidden='true' size={14} /> Delete
-                                    </button>
+                                    {!serverBacked && (
+                                        <button type='button' onClick={() => setPendingAction({ type: 'delete', record })} className='inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#F4433655] px-3 text-xs font-semibold text-[#B42318]'>
+                                            <Trash2 aria-hidden='true' size={14} /> Delete
+                                        </button>
+                                    )}
                                 </>
                             )}
                         </>
@@ -227,7 +268,9 @@ const AdminssionList = () => {
                 <p>
                     {pendingAction?.type === 'delete'
                         ? 'This cannot be undone in the current browser dataset.'
-                        : 'Confirm that identity, guardian, fee and document checks are complete before enrolment.'}
+                        : serverBacked
+                            ? 'The server enrols only when the registration fee is zero, waived by Finance, or covered by a settled Finance receipt.'
+                            : 'Confirm that identity, guardian, fee and document checks are complete before enrolment.'}
                 </p>
             </ConfirmAction>
         </section>

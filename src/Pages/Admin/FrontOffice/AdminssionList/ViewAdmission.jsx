@@ -1,8 +1,10 @@
-import React, { useMemo } from 'react'
+import React, { useEffect, useState } from 'react'
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import {
+    fetchAdmissionById,
     getAdmissionById,
+    isAdmissionServerBacked,
     getAdmissionListBase,
     getAdmissionProfileImage,
     getStudentDisplayName,
@@ -20,7 +22,30 @@ const ViewAdmission = () => {
     const navigate = useNavigate()
     const { pathname } = useLocation()
     const listPath = getAdmissionListBase(pathname)
-    const record = useMemo(() => getAdmissionById(id), [id])
+    const serverBacked = isAdmissionServerBacked()
+    // Keyed by id so a stale result from a previous admission is never shown for the current one.
+    const [loaded, setLoaded] = useState({ id: null, record: null, failed: false })
+
+    useEffect(() => {
+        if (!serverBacked) return undefined
+        let cancelled = false
+        fetchAdmissionById(id)
+            .then((fresh) => { if (!cancelled) setLoaded({ id, record: fresh, failed: false }) })
+            .catch(() => { if (!cancelled) setLoaded({ id, record: null, failed: true }) })
+        return () => { cancelled = true }
+    }, [id, serverBacked])
+
+    const current = loaded.id === id ? loaded : null
+    const loading = serverBacked && !current
+    const record = serverBacked ? current?.record ?? null : getAdmissionById(id)
+
+    if (loading) {
+        return (
+            <section className='bg-white rounded-2xl shadow-md p-8 text-center'>
+                <p role='status' className='text-sm text-[#667085]'>Loading admission from the server…</p>
+            </section>
+        )
+    }
 
     if (!record) {
         return (

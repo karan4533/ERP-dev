@@ -12,6 +12,7 @@ export const serializeAdmissionDraft = (form, activeStage = 'admission') => JSON
     form: {
         ...form,
         parentAccountPassword: '',
+        studentAccountPassword: '',
     },
 })
 
@@ -26,7 +27,7 @@ export const restoreAdmissionDraft = (serialized) => {
         const draft = JSON.parse(serialized)
         if (!draft?.form || typeof draft.form !== 'object') return null
 
-        const form = { ...draft.form, parentAccountPassword: '' }
+        const form = { ...draft.form, parentAccountPassword: '', studentAccountPassword: '' }
         DATE_FIELDS.forEach((field) => {
             form[field] = reviveDate(form[field])
         })

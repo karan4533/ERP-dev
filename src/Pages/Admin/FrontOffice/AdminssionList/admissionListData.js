@@ -8,8 +8,59 @@ import {
     updateEnrolledStudentRecord,
 } from '../../../../Common/StudentDatabase/enrolledStudentsData.js'
 import { ensureStudentAllocationRecord } from '../../../../Common/StudentAllocation/studentAllocationData.js'
+import { hydrateEnrolledStudentsFromApi } from '../../../../Common/StudentDatabase/enrolledStudentsData.js'
+import { isApiAdmissionsEnabled } from '../../../../services/apiClient.js'
+import {
+    createAdmissionApi,
+    enrollAdmissionApi,
+    getAdmissionApi,
+    listAdmissionsApi,
+    mapAdmissionFromApi,
+    studentLoginAllowedForClass,
+    updateAdmissionApi,
+} from '../../../../services/admissionsApi.js'
 
 const STORAGE_KEY = 'schoolerp-admin-admissions'
+
+/**
+ * When the admissions API is on, the server owns admission records. `apiCache` only mirrors the last server
+ * response so synchronous readers (Student Database, documents, allocation) keep working. Browser storage is
+ * used only when the API is off (offline demo).
+ */
+const apiAdmissionsOn = () => isApiAdmissionsEnabled()
+let apiCache = null
+
+const isoToDisplayDate = (value) => {
+    const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+    return match ? `${match[3]}-${match[2]}-${match[1]}` : String(value || '')
+}
+
+/** Server dates are ISO (YYYY-MM-DD); every admission screen uses the DD-MM-YYYY display format. */
+const normalizeApiAdmission = (record) => {
+    const created = record.createdAt ? new Date(record.createdAt) : null
+    return {
+        ...record,
+        admissionDate: isoToDisplayDate(record.admissionDate),
+        dateOfBirth: isoToDisplayDate(record.dateOfBirth),
+        createdDate: created && !Number.isNaN(created.getTime()) ? formatDate(created) : '',
+    }
+}
+
+const upsertApiCache = (record) => {
+    const rows = apiCache || []
+    const index = rows.findIndex((item) => item.id === record.id)
+    apiCache = index >= 0
+        ? rows.map((item) => (item.id === record.id ? record : item))
+        : [record, ...rows]
+}
+
+const apiFailure = (error, fallback) => ({
+    success: false,
+    message: error?.message || fallback,
+    status: error?.status,
+})
+
+export const isAdmissionServerBacked = () => apiAdmissionsOn()
 
 export const FEES_GROUP_OPTIONS = [
     'Annual Fees',
@@ -104,6 +155,7 @@ const parseStoredYear = (value) => {
 }
 
 const loadAdmissions = () => {
+    if (apiAdmissionsOn()) return apiCache || []
     try {
         const stored = localStorage.getItem(STORAGE_KEY)
         if (stored) {
@@ -123,7 +175,22 @@ const saveAdmissions = (records) => {
 export const getAllAdmissions = () => loadAdmissions()
 
 export const getAdmissionById = (id) =>
-    loadAdmissions().find((item) => item.id === id) ?? null
+    loadAdmissions().find((item) => String(item.id) === String(id)) ?? null
+
+/** Load every admission from the server (API mode) or browser storage (offline demo). */
+export const hydrateAdmissionsFromApi = async () => {
+    if (!apiAdmissionsOn()) return loadAdmissions()
+    apiCache = (await listAdmissionsApi()).map(normalizeApiAdmission)
+    return apiCache
+}
+
+/** Load one admission by id from the server (API mode) or browser storage (offline demo). */
+export const fetchAdmissionById = async (id) => {
+    if (!apiAdmissionsOn()) return getAdmissionById(id)
+    const record = normalizeApiAdmission(await getAdmissionApi(id))
+    upsertApiCache(record)
+    return record
+}
 
 export const generateAdmissionId = () => {
     const records = loadAdmissions()
@@ -158,13 +225,19 @@ export const getAdmissionViewPath = (pathname, id) =>
 export const getAdmissionEditPath = (pathname, id) =>
     `${getAdmissionListBase(pathname)}/edit/${id}`
 
+const validateRequiredAdmissionFields = (payload) => {
+    if (!String(payload.firstName || '').trim()) return { success: false, message: 'First name is required.' }
+    if (!String(payload.mobileNumber || '').trim()) return { success: false, message: 'Mobile number is required.' }
+    if (!payload.className) return { success: false, message: 'Class is required.' }
+    return null
+}
+
 const buildAdmissionRecord = (payload, existing = null) => {
     const firstName = String(payload.firstName || '').trim()
     const mobileNumber = String(payload.mobileNumber || '').trim()
 
-    if (!firstName) return { success: false, message: 'First name is required.' }
-    if (!mobileNumber) return { success: false, message: 'Mobile number is required.' }
-    if (!payload.className) return { success: false, message: 'Class is required.' }
+    const missing = validateRequiredAdmissionFields(payload)
+    if (missing) return missing
 
     const accountValidation = validateAdmissionAccountFields(payload, existing)
     if (!accountValidation.success) return accountValidation
@@ -244,7 +317,19 @@ const buildAdmissionRecord = (payload, existing = null) => {
     }
 }
 
-export const createAdmission = (payload) => {
+export const createAdmission = async (payload) => {
+    if (apiAdmissionsOn()) {
+        const missing = validateRequiredAdmissionFields(payload)
+        if (missing) return missing
+        try {
+            const record = normalizeApiAdmission(await createAdmissionApi(payload))
+            upsertApiCache(record)
+            return { success: true, record }
+        } catch (error) {
+            return apiFailure(error, 'Could not save the admission.')
+        }
+    }
+
     const built = buildAdmissionRecord(payload)
     if (!built.success) return built
 
@@ -253,7 +338,19 @@ export const createAdmission = (payload) => {
     return { success: true, record: built.record }
 }
 
-export const updateAdmission = (id, payload) => {
+export const updateAdmission = async (id, payload) => {
+    if (apiAdmissionsOn()) {
+        const missing = validateRequiredAdmissionFields(payload)
+        if (missing) return missing
+        try {
+            const record = normalizeApiAdmission(await updateAdmissionApi(id, payload))
+            upsertApiCache(record)
+            return { success: true, record }
+        } catch (error) {
+            return apiFailure(error, 'Could not update the admission.')
+        }
+    }
+
     const records = loadAdmissions()
     const existing = records.find((item) => item.id === id)
     if (!existing) return { success: false, message: 'Admission not found.' }
@@ -267,10 +364,40 @@ export const updateAdmission = (id, payload) => {
 }
 
 export const deleteAdmission = (id) => {
+    if (apiAdmissionsOn()) {
+        // The server keeps admissions for the audit trail and has no delete route.
+        return { success: false, message: 'Admissions cannot be deleted once saved on the server.' }
+    }
     saveAdmissions(loadAdmissions().filter((item) => item.id !== id))
     return { success: true }
 }
-export const enrollAdmissionAsStudent = (id) => {
+export const enrollAdmissionAsStudent = async (id) => {
+    if (apiAdmissionsOn()) {
+        const existing = getAdmissionById(id)
+        try {
+            const result = await enrollAdmissionApi(id, {
+                // Student portal login is created only from Grade 6; the server also skips it without credentials.
+                skipStudentAccount: existing ? !studentLoginAllowedForClass(existing.className) : false,
+            })
+            const record = normalizeApiAdmission(mapAdmissionFromApi(result.admission))
+            upsertApiCache(record)
+            // Pull the new student into the Student Database cache so it shows up without a reload.
+            await hydrateEnrolledStudentsFromApi()
+            return {
+                success: true,
+                record,
+                studentId: String(result.student_id || ''),
+                studentCode: result.student_code || '',
+                parentCreated: Boolean(result.parent_created),
+                parentMapped: Boolean(result.parent_user_id) && !result.parent_created,
+                parentSkipped: !result.parent_user_id,
+                studentLoginCreated: Boolean(result.student_created),
+            }
+        } catch (error) {
+            return apiFailure(error, 'Could not enrol the student.')
+        }
+    }
+
     const records = loadAdmissions()
     const index = records.findIndex((item) => item.id === id)
     if (index < 0) return { success: false, message: 'Admission not found.' }
@@ -314,6 +441,12 @@ export const getPendingFinanceAdmissions = () => {
 }
 
 export const approveAdmissionAndCollectFee = (id, paymentDetails = {}) => {
+    if (apiAdmissionsOn()) {
+        return {
+            success: false,
+            message: 'With the server connected, the registration fee is cleared by Finance (receipt or waiver) and the student is enrolled from the Admission List.',
+        }
+    }
     const records = loadAdmissions()
     const index = records.findIndex((item) => item.id === id)
     if (index < 0) return { success: false, message: 'Admission not found.' }

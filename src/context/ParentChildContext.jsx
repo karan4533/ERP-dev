@@ -7,6 +7,8 @@ import React, {
     useState,
 } from 'react'
 import { ROLES, useAuth } from './AuthContext'
+import { isApiStudentsEnabled } from '../services/apiClient'
+import { listMyChildrenApi } from '../services/parentsApi'
 import { getParentByEmail } from '../Pages/Parent/parentData'
 import {
     getMappedStudentsForParent,
@@ -39,18 +41,40 @@ const writeStoredChildId = (parentId, studentId) => {
 }
 
 export const ParentChildProvider = ({ children }) => {
-    const { role, email } = useAuth()
+    const { role, email, name: authName } = useAuth()
+    // With the server connected the signed-in parent's children come from the database, not browser storage.
+    const apiMode = isApiStudentsEnabled()
+    const [apiChildren, setApiChildren] = useState(null)
+
+    useEffect(() => {
+        if (!apiMode || role !== ROLES.PARENT) return undefined
+        let cancelled = false
+        listMyChildrenApi()
+            .then((rows) => { if (!cancelled) setApiChildren(rows) })
+            .catch(() => { if (!cancelled) setApiChildren([]) })
+        return () => { cancelled = true }
+    }, [apiMode, role, email])
+
     const parentAccount = useMemo(() => {
         if (role !== ROLES.PARENT || !email) return null
+        if (apiMode) return { id: String(email).toLowerCase(), name: authName || '', email }
         return getParentByEmail(email)
-    }, [role, email])
+    }, [role, email, apiMode, authName])
 
     const [activeStudentId, setActiveStudentId] = useState(null)
     const [initialized, setInitialized] = useState(false)
 
-    const mappedChildren = useMemo(
-        () => (parentAccount ? getMappedStudentsForParent(parentAccount.id) : []),
-        [parentAccount],
+    const mappedChildren = useMemo(() => {
+        if (!parentAccount) return []
+        if (apiMode) return apiChildren || []
+        return getMappedStudentsForParent(parentAccount.id)
+    }, [parentAccount, apiMode, apiChildren])
+
+    const isChildMapped = useCallback(
+        (studentId) => (apiMode
+            ? mappedChildren.some((child) => String(child.id) === String(studentId))
+            : isStudentMappedToParent(parentAccount.id, studentId)),
+        [apiMode, mappedChildren, parentAccount],
     )
 
     useEffect(() => {
@@ -66,8 +90,11 @@ export const ParentChildProvider = ({ children }) => {
             return
         }
 
+        // Still waiting for the server's list of children.
+        if (apiMode && apiChildren === null) return
+
         const storedId = readStoredChildId(parentAccount.id)
-        if (storedId && isStudentMappedToParent(parentAccount.id, storedId)) {
+        if (storedId && isChildMapped(storedId)) {
             setActiveStudentId(storedId)
         } else if (mappedChildren.length === 1) {
             setActiveStudentId(mappedChildren[0].id)
@@ -77,18 +104,18 @@ export const ParentChildProvider = ({ children }) => {
         }
 
         setInitialized(true)
-    }, [role, parentAccount, mappedChildren])
+    }, [role, parentAccount, mappedChildren, apiMode, apiChildren, isChildMapped])
 
     const selectChild = useCallback(
         (studentId) => {
             if (!parentAccount) return false
-            if (!isStudentMappedToParent(parentAccount.id, studentId)) return false
+            if (!isChildMapped(studentId)) return false
 
             setActiveStudentId(studentId)
             writeStoredChildId(parentAccount.id, studentId)
             return true
         },
-        [parentAccount],
+        [parentAccount, isChildMapped],
     )
 
     const clearActiveChild = useCallback(() => {
@@ -99,8 +126,11 @@ export const ParentChildProvider = ({ children }) => {
 
     const activeStudent = useMemo(() => {
         if (!activeStudentId) return null
+        if (apiMode) {
+            return mappedChildren.find((child) => String(child.id) === String(activeStudentId)) ?? null
+        }
         return getStudentProfileById(activeStudentId)
-    }, [activeStudentId])
+    }, [activeStudentId, apiMode, mappedChildren])
 
     const value = useMemo(
         () => ({

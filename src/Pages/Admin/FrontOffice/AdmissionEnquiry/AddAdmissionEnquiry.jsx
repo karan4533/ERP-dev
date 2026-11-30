@@ -26,14 +26,19 @@ const AddAdmissionEnquiry = () => {
     const [notFound, setNotFound] = useState(false)
 
     useEffect(() => {
-        if (!isEdit) return
-        const record = getAdmissionEnquiryById(id)
-        if (!record) {
-            setNotFound(true)
-            return
-        }
-        setNotFound(false)
-        setForm(toFormState(record))
+        if (!isEdit) return undefined
+        let cancelled = false
+        // The getter is async (server first), so wait for it before filling the form.
+        Promise.resolve(getAdmissionEnquiryById(id)).then((record) => {
+            if (cancelled) return
+            if (!record) {
+                setNotFound(true)
+                return
+            }
+            setNotFound(false)
+            setForm(toFormState(record))
+        })
+        return () => { cancelled = true }
     }, [id, isEdit])
 
     const updateField = (key, value) => {
@@ -44,14 +49,14 @@ const AddAdmissionEnquiry = () => {
         navigate(listPath)
     }
 
-    const handleSave = () => {
+    const handleSave = async () => {
         setError('')
-        const result = isEdit
+        const result = await (isEdit
             ? updateAdmissionEnquiry(id, form)
-            : createAdmissionEnquiry(form)
+            : createAdmissionEnquiry(form))
 
-        if (!result.success) {
-            setError(result.message)
+        if (!result?.success) {
+            setError(result?.message || 'Failed to save enquiry.')
             return
         }
 

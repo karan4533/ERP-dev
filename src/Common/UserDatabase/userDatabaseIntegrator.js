@@ -182,10 +182,16 @@ export const getIntegratedStudentsList = ({
 
     return baseList
         .map((student) => {
+            // Students loaded from the server carry placementStatus; demo/local rosters do not.
+            const isServerStudent = student.placementStatus !== undefined
             const currentDept = student.department || resolveStudentDepartment(student.className)
-            const resolvedClass = student.className ? `Grade ${student.className}` : 'Grade 10'
-            const resolvedSection = student.section || 'A'
-            const currentStatus = student.status || 'Active'
+            // Server class names already read "Grade 10"; strip the prefix so it is not doubled.
+            const gradeLabel = String(student.className || '').replace(/^grade\s+/i, '').trim()
+            const resolvedClass = gradeLabel ? `Grade ${gradeLabel}` : 'Grade 10'
+            // A newly enrolled student has no section until placement assigns one; never invent "A" for them.
+            const resolvedSection = student.section || (isServerStudent ? '' : 'A')
+            // The server calls a freshly enrolled student "Enrolled"; the directory counts them as Active.
+            const currentStatus = student.status === 'Enrolled' ? 'Active' : (student.status || 'Active')
 
             // Dynamic attendance calculation:
             // High school standard: ~120 working days, 114 present -> 95.0%
@@ -198,22 +204,25 @@ export const getIntegratedStudentsList = ({
             return {
                 id: student.id,
                 studentId: student.id,
+                // Shown to people instead of the database id (server students use a UUID as their id).
+                displayId: isServerStudent ? (student.admissionNumber || student.id) : student.id,
                 admissionNumber: student.admissionNumber || student.id,
                 name: student.name,
                 profilePhoto: student.profileImage || null,
-                classSection: `${resolvedClass} - ${resolvedSection}`,
-                className: student.className || '10',
+                classSection: resolvedSection ? `${resolvedClass} - ${resolvedSection}` : resolvedClass,
+                className: gradeLabel || '10',
                 section: resolvedSection,
                 department: currentDept,
                 currentStatus,
                 academicYear,
-                attendancePercentage: `${attendancePct.toFixed(1)}%`,
-                attendanceValue: attendancePct,
+                // No attendance has been recorded for a student who was only just enrolled on the server.
+                attendancePercentage: isServerStudent ? '—' : `${attendancePct.toFixed(1)}%`,
+                attendanceValue: isServerStudent ? null : attendancePct,
                 gender: student.gender || '—',
                 mobileNumber: student.mobileNumber || '—',
                 email: student.email || '—',
-                classTeacher: student.classTeacher || 'Priya Menon',
-                admissionDate: student.admissionDate || '12-06-2024',
+                classTeacher: student.classTeacher || (isServerStudent ? '—' : 'Priya Menon'),
+                admissionDate: student.admissionDate || (isServerStudent ? '—' : '12-06-2024'),
                 rollNumber: student.rollNumber || '—',
             }
         })
@@ -613,6 +622,7 @@ export const getIntegratedStudentProfile = (studentId, selectedYear = CURRENT_AC
         // Core Header & Identity
         id: student.id,
         studentId: student.id,
+        displayId: student.displayId || student.id,
         admissionNumber: student.admissionNumber || student.id,
         name: student.name,
         photo: student.profilePhoto,

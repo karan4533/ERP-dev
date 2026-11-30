@@ -14,6 +14,8 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { FAKE_CREDENTIALS, ROLES, useAuth } from '../../../context/AuthContext'
 import { useOptionalParentChild } from '../../../context/ParentChildContext'
+import { useActiveStudent } from '../../../context/ActiveStudentContext'
+import { formatGradeSection, getStudentDisplayId } from '../../../Pages/Student/studentPortalConfig'
 import { getParentByEmail } from '../../../Pages/Parent/parentData'
 import SwitchChild from '../../../Pages/Parent/Components/SwitchChild'
 import { getProfileLabel } from '../../../Pages/Authentication/profileOptions'
@@ -30,6 +32,7 @@ const UserDropdown = () => {
         department: authDepartment,
     } = useAuth()
     const parentChild = useOptionalParentChild()
+    const { activeStudent } = useActiveStudent()
     const displayEmail = authEmail || (role ? FAKE_CREDENTIALS[role]?.email : '')
     const parentAccount = role === ROLES.PARENT ? getParentByEmail(displayEmail) : null
     const roleLabel = getProfileLabel(role)
@@ -44,8 +47,15 @@ const UserDropdown = () => {
         )
     }, [displayEmail, role])
 
-    const employeeId = authEmployeeId || employee?.id || (role === ROLES.STUDENT ? 'STU-2026-104' : role === ROLES.PARENT ? 'PAR-2026-088' : 'EMP-2026-042')
-    const departmentName = authDepartment || employee?.department || (role === ROLES.STUDENT ? 'Grade 10 - Section A' : role === ROLES.PARENT ? 'Parent Community' : 'Administration')
+    // A student loaded from the server shows their own admission number and class, never a placeholder
+    // (the staff directory lookup above can otherwise match an unrelated "student" entry by role).
+    const serverStudent = role === ROLES.STUDENT && activeStudent?.placementStatus !== undefined ? activeStudent : null
+    const employeeId = (serverStudent && getStudentDisplayId(serverStudent))
+        || authEmployeeId || employee?.id
+        || (role === ROLES.STUDENT ? 'STU-2026-104' : role === ROLES.PARENT ? 'PAR-2026-088' : 'EMP-2026-042')
+    const departmentName = (serverStudent && formatGradeSection(serverStudent))
+        || authDepartment || employee?.department
+        || (role === ROLES.STUDENT ? 'Grade 10 - Section A' : role === ROLES.PARENT ? 'Parent Community' : 'Administration')
 
     const [open, setOpen] = useState(false)
     const dropdownRef = useRef(null)

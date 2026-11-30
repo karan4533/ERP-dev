@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { useActiveStudent } from '../../context/ActiveStudentContext'
-import { formatGradeSection } from '../../Pages/Student/studentPortalConfig'
+import { formatGradeSection, getStudentDisplayId } from '../../Pages/Student/studentPortalConfig'
 import { getStudentResultSummary } from '../MarkEntryApproval/markEntryApprovalData'
 import { EnterpriseKpiCard, StatusBadge } from '../ui'
 import { getStudentGuardianDashboardData } from './studentGuardianDashboardData'
@@ -40,7 +40,7 @@ const StudentGuardianDashboard = () => {
                         </span>
                     </div>
                     <p className='mt-1 text-xs text-slate-500'>
-                        {formatGradeSection(activeStudent)} · Roll #{activeStudent.rollNumber} · Student ID: {activeStudent.id}
+                        {formatGradeSection(activeStudent)} · Roll #{activeStudent.rollNumber} · Student ID: {getStudentDisplayId(activeStudent)}
                     </p>
                 </div>
 

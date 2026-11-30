@@ -1,16 +1,18 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import DatePicker from 'react-datepicker'
 import 'react-datepicker/dist/react-datepicker.css'
 import { Calendar, EllipsisIcon, ChevronLeft, ChevronRight, Plus, Download } from 'lucide-react'
 import Dropdown from '../../../../Common/CommonComponents/Dropdown'
+import { isApiAdmissionsEnabled } from '../../../../services/apiClient'
 import ExportModal from './Components/ExportModal'
 import {
     STATUS_OPTIONS,
     deleteAdmissionEnquiry,
     filterAdmissionEnquiries,
     getAddAdmissionPath,
+    getAdmissionListPath,
     getAllAdmissionEnquiries,
     getEnquiryProfileImage,
     getEnquiryRouteBase,
@@ -30,9 +32,23 @@ const AdmissionEnquiry = () => {
     const [search, setSearch] = useState('')
     const [status, setStatus] = useState('')
     const [entriesPerPage, setEntriesPerPage] = useState(10)
-    const [records, setRecords] = useState(() => getAllAdmissionEnquiries())
+    const [records, setRecords] = useState([])
 
-    const refresh = () => setRecords(getAllAdmissionEnquiries())
+    const refresh = () => {
+        getAllAdmissionEnquiries().then((rows) => {
+            setRecords(Array.isArray(rows) ? rows : [])
+        })
+    }
+
+    useEffect(() => {
+        let cancelled = false
+        getAllAdmissionEnquiries().then((rows) => {
+            if (!cancelled) setRecords(Array.isArray(rows) ? rows : [])
+        })
+        return () => {
+            cancelled = true
+        }
+    }, [])
 
     const filteredRecords = useMemo(
         () => filterAdmissionEnquiries(records, { search, status }),
@@ -48,16 +64,37 @@ const AdmissionEnquiry = () => {
         setToDate(null)
     }
 
-    const handleDelete = (id) => {
-        deleteAdmissionEnquiry(id)
+    const handleDelete = async (id) => {
+        const result = await deleteAdmissionEnquiry(id)
+        if (!result?.success) {
+            toast.error(result?.message || 'Could not delete the enquiry.')
+            return
+        }
         refresh()
-        toast.success('Enquiry deleted.')
+        toast.success(isApiAdmissionsEnabled()
+            ? 'Enquiry closed as In Active. The server keeps enquiry history.'
+            : 'Enquiry deleted.')
     }
 
-    const handleConvertToAdmission = (record) => {
-        updateAdmissionEnquiryStatus(record.id, 'Success')
-        refresh()
-        toast.success('Enquiry converted. Continue on the admission form.')
+    const handleConvertToAdmission = async (record) => {
+        if (isApiAdmissionsEnabled()) {
+            // The server marks the enquiry Success and links it when the admission is saved, so an abandoned
+            // admission form never leaves an enquiry flagged as converted.
+            if (record.convertedAdmissionId) {
+                toast.info('This enquiry is already converted to an admission.')
+                navigate(getAdmissionListPath(pathname))
+                return
+            }
+            toast.info('Complete the admission form. The enquiry is marked converted when the admission is saved.')
+        } else {
+            const result = await updateAdmissionEnquiryStatus(record.id, 'Success')
+            if (!result?.success) {
+                toast.error(result?.message || 'Could not convert the enquiry.')
+                return
+            }
+            refresh()
+            toast.success('Enquiry converted. Continue on the admission form.')
+        }
         navigate(getAddAdmissionPath(pathname), {
             state: { fromEnquiryId: record.id, enquiry: record },
         })

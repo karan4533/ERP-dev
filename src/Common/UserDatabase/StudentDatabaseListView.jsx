@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
     Search,
@@ -19,6 +19,7 @@ import {
     CURRENT_ACADEMIC_YEAR,
     STUDENT_DEPARTMENTS,
 } from './userDatabaseIntegrator'
+import { hydrateEnrolledStudentsFromApi } from '../StudentDatabase/enrolledStudentsData'
 import mo_user from '../../assets/images/no-profile.png'
 
 const statusBadgeClasses = {
@@ -44,8 +45,19 @@ const StudentDatabaseListView = ({
     const [currentPage, setCurrentPage] = useState(1)
     const itemsPerPage = 10
 
+    // Enrolled students live on the server; reload them each time this list opens so new enrolments show up.
+    const [serverDataVersion, setServerDataVersion] = useState(0)
+    useEffect(() => {
+        let cancelled = false
+        hydrateEnrolledStudentsFromApi().then(() => {
+            if (!cancelled) setServerDataVersion((version) => version + 1)
+        })
+        return () => { cancelled = true }
+    }, [])
+
     // Fetch integrated students from central aggregator
     const students = useMemo(() => {
+        void serverDataVersion
         return getIntegratedStudentsList({
             search,
             academicYear,
@@ -54,7 +66,7 @@ const StudentDatabaseListView = ({
             section,
             status,
         })
-    }, [search, academicYear, department, className, section, status])
+    }, [search, academicYear, department, className, section, status, serverDataVersion])
 
     // KPI Summary
     const totalStudents = students.length
@@ -318,7 +330,7 @@ const StudentDatabaseListView = ({
 
                                         {/* Unique ID */}
                                         <td className='px-4 py-3 font-mono text-xs font-medium text-slate-700'>
-                                            {student.studentId}
+                                            {student.displayId || student.studentId}
                                         </td>
 
                                         {/* Class / Section */}

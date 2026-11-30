@@ -1,11 +1,23 @@
 import { apiRequest } from './apiClient.js'
 import { fileDownloadUrl, resolveProfileImageFileId } from './filesApi.js'
 
-const toIsoDate = (value) => {
+const pad2 = (value) => String(value).padStart(2, '0')
+
+/**
+ * Calendar date the user picked, as YYYY-MM-DD. Picked Dates are local-midnight, so converting through UTC
+ * (toISOString) shifts them back one day in timezones ahead of UTC such as India.
+ */
+export const toIsoDate = (value) => {
     if (!value) return null
+    if (typeof value === 'string') {
+        const iso = value.match(/^(\d{4})-(\d{2})-(\d{2})/)
+        if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`
+        const display = value.match(/^(\d{2})-(\d{2})-(\d{4})$/)
+        if (display) return `${display[3]}-${display[2]}-${display[1]}`
+    }
     const date = value instanceof Date ? value : new Date(value)
     if (Number.isNaN(date.getTime())) return null
-    return date.toISOString().slice(0, 10)
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
 }
 
 /** Mirrors backend STUDENT_LOGIN_MIN_GRADE: pre-primary and lower grades use the parent login only. */
@@ -132,6 +144,7 @@ export const mapAdmissionFromApi = (row) => ({
     status: row.status || 'Active',
     enrolledStudentId: row.enrolled_student_id != null ? String(row.enrolled_student_id) : '',
     enrolledAt: row.enrolled_at || '',
+    createdAt: row.created_at || '',
     rollNumber: '',
 })
 
@@ -306,5 +319,8 @@ export const enrollAdmissionApi = async (id, payload = {}) =>
             parent_account_email: payload.parentAccountEmail || null,
             parent_account_password: payload.parentAccountPassword || null,
             skip_parent_account: Boolean(payload.skipParentAccount),
+            // The server skips the student login anyway when there is no email/password or the grade is too low;
+            // it only creates one when this is explicitly false.
+            skip_student_account: payload.skipStudentAccount ?? true,
         },
     })

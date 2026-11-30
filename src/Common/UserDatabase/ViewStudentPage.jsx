@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
     ArrowLeft,
@@ -26,6 +26,8 @@ import {
     getUserDatabasePermissions,
     CURRENT_ACADEMIC_YEAR,
 } from './userDatabaseIntegrator'
+import { hydrateEnrolledStudentsFromApi } from '../StudentDatabase/enrolledStudentsData'
+import { isApiStudentsEnabled } from '../../services/apiClient'
 import mo_user from '../../assets/images/no-profile.png'
 
 const STUDENT_PROFILE_TABS = [
@@ -65,9 +67,31 @@ const ViewStudentPage = ({ routeBase = '/front-office/student-management' }) => 
     const [viewReceiptModal, setViewReceiptModal] = useState(null)
     const [historyFilterType, setHistoryFilterType] = useState('All')
 
+    // A student opened directly (or just enrolled) is only on the server until the list is reloaded.
+    const [serverLoaded, setServerLoaded] = useState(!isApiStudentsEnabled())
+    useEffect(() => {
+        if (!isApiStudentsEnabled()) return undefined
+        let cancelled = false
+        hydrateEnrolledStudentsFromApi().then(() => {
+            if (!cancelled) setServerLoaded(true)
+        })
+        return () => { cancelled = true }
+    }, [])
+
     const student = useMemo(() => {
+        void serverLoaded
         return getIntegratedStudentProfile(id, selectedYear)
-    }, [id, selectedYear])
+    }, [id, selectedYear, serverLoaded])
+
+    if (!student && !serverLoaded) {
+        return (
+            <section className='space-y-6'>
+                <div role='status' className='bg-white rounded-2xl shadow-xs border border-slate-200 p-12 text-center text-slate-500'>
+                    Loading student from the server…
+                </div>
+            </section>
+        )
+    }
 
     if (!student) {
         return (
@@ -140,7 +164,7 @@ const ViewStudentPage = ({ routeBase = '/front-office/student-management' }) => 
                             <div className='grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-1.5 mt-3 text-xs'>
                                 <div>
                                     <span className='text-slate-500'>Student ID:</span>{' '}
-                                    <span className='font-mono font-semibold text-slate-800'>{student.studentId}</span>
+                                    <span className='font-mono font-semibold text-slate-800'>{student.displayId || student.studentId}</span>
                                 </div>
                                 <div>
                                     <span className='text-slate-500'>Admission No:</span>{' '}

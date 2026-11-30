@@ -1,18 +1,26 @@
 # Testing report
 
 **Updated:** 2026-11-30\
-**Context:** IRUL UI on the QMIS API clients; backend `backend/` equals `Heuristic-Labs/QMIS` `main`, running against PostgreSQL `qmis_erp_staging`. Latest change: sign-in Institutional Role Directory now lists 120 staff from a local, git-ignored file (see the daily report). Before that: academic module check (30 Nov), Finance Batch 4, ledger reversals (contra entries) and narration edits, Finance Batch 3 (cheques, receipt sending, payment links), Batch 2 (approvals) and the Finance first slice (fee collection).
+**Context:** IRUL UI on the QMIS API clients; backend `backend/` equals `Heuristic-Labs/QMIS` `main`, running against PostgreSQL `qmis_erp_staging`. Latest change: admission screens, Student Database and the parent and student portals connected to the server (see the daily report). Before that: sign-in Institutional Role Directory listing 120 staff from a local, git-ignored file, academic module check (30 Nov), Finance Batch 4, ledger reversals (contra entries) and narration edits, Finance Batch 3 (cheques, receipt sending, payment links), Batch 2 (approvals) and the Finance first slice (fee collection).
 
 ## Frontend
 
 | Check | Result |
 |---|---|
 | `vite build` | Pass (built in about 66 s) |
-| `npm test` (`node --test`) | 380 passed, 0 failed (380 tests; 30 Nov run, after the sign-in directory change) |
-| `vite build` (30 Nov, local staff file present) | Pass (built in about 73 s) |
+| `npm test` (`node --test`) | 385 passed, 0 failed (30 Nov, after connecting the admission screens; 5 new tests) |
+| `vite build` (30 Nov, after connecting the admission screens) | Pass (built in about 70 s) |
+| `eslint` on the changed admission, enquiry, portal and Student Database files | No new errors. Remaining errors are in code that was already there (unused imports in `userDatabaseIntegrator.js`, `Date.now` in the local demo clearance tab, an effect and export rule in `ParentChildContext.jsx`, an unused import in `mockAdapter.js`) |
 | `eslint` on `SignIn.jsx`, `staffDirectoryLocal.js`, `enterpriseUserDirectory.js` | Clean |
 | `eslint` on the changed Finance files | Clean except 2 pre-existing `react-refresh/only-export-components` errors in `DayBookTab.jsx` (exports that were already in the file) |
 
+- New frontend tests (30 Nov): `admissionsApiDates.test.js` (4 tests: a picked date is sent as the same day in India time, ISO and DD-MM-YYYY strings pass through, the created timestamp is kept, student login only from Grade 6) and one added draft test (the student login password is never kept in a draft). No test was deleted.
+- Admission screens in the browser against the live API and PostgreSQL (30 Nov, Front Office `prm`, Account Head, then the parent and student test logins; test data labelled "ScreenTest"):
+  - Passed: enquiry `AE-0005` saved and kept after reload; Convert opened the prefilled admission form; admission `ADM-0005` saved with a 5000 fee; list, View and Edit loaded from the server; Finance waiver recorded with a reason; Enrol succeeded; the student appears in Student Database with the admission number, "Grade 10" and Active; parent and student logins accepted, forced password change completed, new password works, old one refused; student dashboard shows the real student; parent dashboard shows the real child. PostgreSQL confirms every record (enquiry Success and linked, admission Enrolled, student `ADM-0005`, two users, the waiver, the `ADMISSION_FEE_WAIVED` audit row).
+  - An enrolled admission refused an edit with "Enrolled admissions cannot be edited." (server message shown on the form).
+  - Found and fixed during the run: birth date saved one day early, Edit form showing 1936/1916, empty Created column, UUID shown as Student ID, "Grade Grade 10", stale draft opening the Edit form, parent seeing no child, student seeing the demo student.
+  - Not seen on screen: the refusal message when Enrol is pressed with the fee unpaid (the row correctly stayed unenrolled; message not captured). Not run: Finance collecting a real registration fee (no screen for it yet); delete (the server has no delete route); the parent "Switch Child" card with two children.
+  - Still demo data for a new student: Student Database profile figures (fees, attendance, performance) and the student and parent dashboard numbers.
 - Batch 4 test changes: one new test in `financialContext.test.js` checks that reversal and narration go through `reverseTransactionApi` and `editNarrationApi`, that the day-book dialog awaits the server, that no success text is shown before it, and that the bank reconciliation text no longer says reversals are unconnected. No test was deleted.
 
 - Batch 3 test changes. The old checks pinned "Payment link unavailable" and "no payment link in Fee Collection". They were rewritten, not deleted, to check server-backed behaviour: "Create payment link", `await generatePaymentLink(`, sending receipts through the server, and no "browser-stored" text in Bank reconciliation. The Batch 2 approvals check was adjusted to the shared server-action helper. The new tests check two things. First, all four actions go through the server, with no mock toasts and no made-up bounce list. Second, a delivery is reported as "sent" only when the provider confirms it.
@@ -56,9 +64,10 @@
 
 | Run | Passed | Failed | Errors | Skipped |
 |---|---|---|---|---|
-| `pytest tests/ -q` (full suite, 30 Nov, `-p no:cacheprovider`) | 969 | 88 | 6 | 38 |
+| `pytest tests/ -q` (full suite, 30 Nov evening, after connecting the admission screens; backend code unchanged) | 969 | 88 | 6 | 38 |
+| `pytest tests/ -q` (full suite, 30 Nov morning, `-p no:cacheprovider`) | 969 | 88 | 6 | 38 |
 | Academic suites (30 Nov) | 99 | 0 | 0 | 12 |
-| Admission automated tests (30 Nov) | 19 | 0 | 0 | 0 |
+| `test_admissions.py` (30 Nov evening) | 18 | 0 | 0 | 0 |
 | `pytest tests/ -q` (full suite, after Finance Batch 4) | 968 | 89 | 6 | 38 |
 | `test_finance_ledger_actions.py` (Batch 4, 5 tests) | 5 | 0 | 0 | 0 |
 | `pytest tests/ -q` (full suite, after Finance Batch 3) | 963 | 89 | 6 | 38 |
@@ -68,6 +77,7 @@
 | `pytest tests/ -q` (full suite, earlier today, after the Finance first slice) | 948 | 90 | 6 | 38 |
 | Same static and wiring tests with the 79 files temporarily put back to their pre-switch versions | 198 | 88 | 6 | 12 |
 
+- 30 Nov evening: the backend was not changed, and the full-suite counts are identical to the morning run. Two of the 88 failures have "admission" in their name (`test_admission_transport_fields_accept_typed_values`, `test_admission_form_round_trips_the_referral`). They read page source for a `<datalist>` and a `<ReferralInfo` that the IRUL admission form has never had (the committed `AddAdmission.jsx` has no `ReferralInfo` either), so they are not caused by this work.
 - Finance Batch 3 added `test_finance_cheques_receipts_links.py` (6 tests, all passing):
   - a bounce after clearance gives the instalment balance back, sets the receipt to Bounced, keeps the reason on the cheque and writes `audit_logs` rows;
   - a bounce needs a reason;

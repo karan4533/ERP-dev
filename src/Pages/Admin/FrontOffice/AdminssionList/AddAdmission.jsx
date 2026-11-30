@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, Circle, Save } from 'lucide-react'
 import { toast } from 'react-toastify'
@@ -11,7 +11,9 @@ import FeesTimeLine from './Components/FeesTimeLine'
 import {
     buildInitialAdmissionForm,
     createAdmission,
+    fetchAdmissionById,
     getAdmissionById,
+    isAdmissionServerBacked,
     toAdmissionFormState,
     updateAdmission,
 } from './admissionListData'
@@ -51,7 +53,11 @@ const AddAdmission = () => {
     const { pathname, state: locationState } = useLocation()
     const listPath = getAdmissionListPath(pathname)
     const draftKey = getAdmissionDraftKey(pathname, id || 'new')
-    const [record] = useState(() => (isEdit ? getAdmissionById(id) : null))
+    const serverBacked = isAdmissionServerBacked()
+    // With the server connected the record is always loaded fresh from the database, never from a stale cache.
+    const [record, setRecord] = useState(() => (isEdit && !serverBacked ? getAdmissionById(id) : null))
+    const [recordState, setRecordState] = useState(() => (isEdit && serverBacked ? 'loading' : 'ready'))
+    const [saving, setSaving] = useState(false)
     const [initialDraft] = useState(() => (
         locationState?.enquiry ? null : loadAdmissionDraft(draftKey)
     ))
@@ -67,6 +73,40 @@ const AddAdmission = () => {
     const [draftSavedAt, setDraftSavedAt] = useState(() => initialDraft?.savedAt || '')
     const [error, setError] = useState('')
     const [discardOpen, setDiscardOpen] = useState(false)
+
+    useEffect(() => {
+        if (!isEdit || !serverBacked) return undefined
+        let cancelled = false
+        fetchAdmissionById(id)
+            .then((fresh) => {
+                if (cancelled) return
+                setRecord(fresh)
+                // A saved draft only applies to an admission that can still be edited; an enrolled one is
+                // locked on the server, so show the real record and drop the stale draft.
+                const keepDraft = Boolean(initialDraft?.form) && fresh.status !== 'Enrolled'
+                if (!keepDraft && initialDraft?.form) {
+                    clearAdmissionDraft(draftKey)
+                    setDraftSavedAt('')
+                    setActiveStage('admission')
+                }
+                setForm((current) => (keepDraft ? current : toAdmissionFormState(fresh)))
+                setRecordState('ready')
+            })
+            .catch(() => {
+                if (!cancelled) setRecordState('failed')
+            })
+        return () => { cancelled = true }
+    }, [draftKey, id, initialDraft, isEdit, serverBacked])
+
+    if (isEdit && recordState === 'loading') {
+        return (
+            <FeedbackState
+                kind='loading'
+                title='Loading admission'
+                description='Fetching the admission from the server.'
+            />
+        )
+    }
 
     if (isEdit && !record) {
         return (
@@ -106,11 +146,18 @@ const AddAdmission = () => {
         window.scrollTo({ top: 0, behavior: 'smooth' })
     }
 
-    const handleSave = () => {
+    const handleSave = async () => {
+        if (saving) return
         setError('')
-        const result = isEdit ? updateAdmission(id, form) : createAdmission(form)
-        if (!result.success) {
-            setError(result.message)
+        setSaving(true)
+        let result
+        try {
+            result = await (isEdit ? updateAdmission(id, form) : createAdmission(form))
+        } finally {
+            setSaving(false)
+        }
+        if (!result?.success) {
+            setError(result?.message || 'Could not save the admission.')
             return
         }
 
@@ -141,9 +188,11 @@ const AddAdmission = () => {
             />
 
             <IntegrationNotice
-                state='demo'
-                title='Local draft storage'
-                description='Draft fields stay in this browser until the admissions API is connected. Guardian passwords are excluded from drafts and must be re-entered.'
+                state={serverBacked ? 'connected' : 'demo'}
+                title={serverBacked ? 'Drafts stay on this device' : 'Local draft storage'}
+                description={serverBacked
+                    ? 'Unfinished drafts are kept in this browser only. The admission is sent to the server when you press Create admission. Passwords are never kept in drafts and must be re-entered.'
+                    : 'Draft fields stay in this browser until the admissions API is connected. Guardian passwords are excluded from drafts and must be re-entered.'}
             />
 
             <Surface contentClassName='p-4 sm:p-5'>
@@ -216,8 +265,8 @@ const AddAdmission = () => {
                             Next <ArrowRight aria-hidden='true' size={16} />
                         </button>
                     ) : (
-                        <button type='button' onClick={handleSave} className='inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--erp-indigo)] px-4 text-sm font-semibold text-white'>
-                            <Check aria-hidden='true' size={16} /> {isEdit ? 'Update admission' : 'Create admission'}
+                        <button type='button' onClick={handleSave} disabled={saving} className='inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--erp-indigo)] px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60'>
+                            <Check aria-hidden='true' size={16} /> {saving ? 'Saving…' : isEdit ? 'Update admission' : 'Create admission'}
                         </button>
                     )}
                 </div>

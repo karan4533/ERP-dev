@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { GraduationCap, LogOut } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useParentChild } from '../../context/ParentChildContext'
-import { formatGradeSection } from '../Student/studentPortalConfig'
+import { formatGradeSection, getStudentDisplayId } from '../Student/studentPortalConfig'
 import { PARENT_DASHBOARD_ROUTE } from './parentPortalConfig'
 import { PORTAL_LOGO, PORTAL_LOGO_ALT } from '../../constants/portalLogo'
 
@@ -63,7 +63,7 @@ const ChildSelection = () => {
                                     <div>
                                         <h3 className='text-lg font-semibold text-[#0C1E5B]'>{child.name}</h3>
                                         <p className='text-sm text-[#667085] mt-1'>{formatGradeSection(child)}</p>
-                                        <p className='text-xs text-[#808080] mt-1'>Student ID: {child.id}</p>
+                                        <p className='text-xs text-[#808080] mt-1'>Student ID: {getStudentDisplayId(child)}</p>
                                     </div>
                                 </div>
                                 <button
