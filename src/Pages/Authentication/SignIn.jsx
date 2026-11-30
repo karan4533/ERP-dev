@@ -25,10 +25,29 @@ import campusAerial from '../../assets/images/campus-aerial.jpg'
 import { ROLE_HOME_PATHS, useAuth } from '../../context/AuthContext'
 import { SESSION_NOTICE_KEY, isApiAuthEnabled } from '../../services/apiClient'
 import { getSafeReturnPath } from './authUi'
-import {
-    ENTERPRISE_USER_DIRECTORY,
-    AUTHENTICATION_CATEGORIES,
-} from './enterpriseUserDirectory'
+import { AUTHENTICATION_CATEGORIES } from './enterpriseUserDirectory'
+import { LOCAL_STAFF_DIRECTORY } from './staffDirectoryLocal'
+
+// Sign-in picker: the local staff list only. Built-in demo accounts stay out of this
+// dialog. Login lookup is unchanged and still uses ENTERPRISE_USER_DIRECTORY.
+const SIGNIN_DIRECTORY = LOCAL_STAFF_DIRECTORY
+
+// Finance roles exist on staff records but are not listed on the Administration category.
+const PICKER_CATEGORY_ROLES = {
+    'Administration & HR': ['financemanager', 'accountassistant', 'finance_assistant'],
+}
+
+const signInCategories = AUTHENTICATION_CATEGORIES
+    .filter((category) => !category.name.startsWith('All Roles'))
+    .map((category) => {
+        const roles = [...category.roles, ...(PICKER_CATEGORY_ROLES[category.name] || [])]
+        return {
+            name: category.name,
+            roles,
+            count: SIGNIN_DIRECTORY.filter((entry) => roles.includes(entry.role)).length,
+        }
+    })
+    .filter((category) => category.count > 0)
 
 const SignIn = () => {
     const navigate = useNavigate()
@@ -116,11 +135,6 @@ const SignIn = () => {
         setIsDemoDirectoryOpen(false)
     }
 
-    const handleSsoNotice = (provider) => {
-        setErrorMessage('')
-        setQuickFillNotice(`${provider} SSO is disabled on this local PostgreSQL staging environment. Please sign in with your @qmis.edu email and password.`)
-    }
-
     const handleForgotPasswordSubmit = (e) => {
         e.preventDefault()
         if (!forgotInput.trim()) {
@@ -130,9 +144,9 @@ const SignIn = () => {
         setForgotStatus('Password resets are managed by your System Administrator or Super Admin (User Creation -> Reset Password). Contact IT Helpdesk for a temporary password.')
     }
 
-    const activeCategory = AUTHENTICATION_CATEGORIES.find((cat) => cat.name === selectedCategoryTab)
+    const activeCategory = signInCategories.find((cat) => cat.name === selectedCategoryTab)
 
-    const filteredUsers = ENTERPRISE_USER_DIRECTORY.filter((entry) => {
+    const filteredUsers = SIGNIN_DIRECTORY.filter((entry) => {
         const query = demoSearchQuery.trim().toLowerCase()
         const displayEmail = entry.apiEmail || entry.email
         const matchesQuery =
@@ -359,65 +373,6 @@ const SignIn = () => {
                             </div>
                         </form>
 
-                        {/* Divider */}
-                        <div className="mt-6 mb-5">
-                            <div className="relative">
-                                <div className="absolute inset-0 flex items-center">
-                                    <div className="w-full border-t border-slate-200" />
-                                </div>
-                                <div className="relative flex justify-center text-[10px] uppercase">
-                                    <span className="bg-white px-3 text-slate-400 font-bold tracking-wider">
-                                        OR AUTHENTICATE WITH
-                                    </span>
-                                </div>
-                            </div>
-
-                            {/* Google & Microsoft SSO */}
-                            <div className="mt-4 grid grid-cols-2 gap-3">
-                                <button
-                                    type="button"
-                                    disabled={isLoading}
-                                    onClick={() => handleSsoNotice('Google')}
-                                    className="flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
-                                >
-                                    <svg className="size-4 shrink-0" viewBox="0 0 24 24">
-                                        <path
-                                            fill="#4285F4"
-                                            d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.65v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.14z"
-                                        />
-                                        <path
-                                            fill="#34A853"
-                                            d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z"
-                                        />
-                                        <path
-                                            fill="#FBBC05"
-                                            d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"
-                                        />
-                                        <path
-                                            fill="#EA4335"
-                                            d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
-                                        />
-                                    </svg>
-                                    <span>Google SSO</span>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    disabled={isLoading}
-                                    onClick={() => handleSsoNotice('Microsoft 365')}
-                                    className="flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
-                                >
-                                    <svg className="size-4 shrink-0" viewBox="0 0 23 23">
-                                        <path fill="#f35325" d="M1 1h10v10H1z" />
-                                        <path fill="#81bc06" d="M12 1h10v10H12z" />
-                                        <path fill="#05a6f0" d="M1 12h10v10H1z" />
-                                        <path fill="#ffba08" d="M12 12h10v10H12z" />
-                                    </svg>
-                                    <span>Microsoft 365</span>
-                                </button>
-                            </div>
-                        </div>
-
                         {/* Institutional Role Directory Callout */}
                         <div className="mt-6 p-3.5 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-between gap-3 shadow-2xs">
                             <div className="flex items-center gap-2.5 min-w-0">
@@ -551,9 +506,9 @@ const SignIn = () => {
                                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                     }`}
                                 >
-                                    All Roles ({ENTERPRISE_USER_DIRECTORY.length})
+                                    All Roles ({SIGNIN_DIRECTORY.length})
                                 </button>
-                                {AUTHENTICATION_CATEGORIES.filter((cat) => !cat.name.startsWith('All Roles')).map((cat) => {
+                                {signInCategories.map((cat) => {
                                     const isSelected = selectedCategoryTab === cat.name
                                     return (
                                         <button
@@ -569,7 +524,7 @@ const SignIn = () => {
                                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                             }`}
                                         >
-                                            {cat.name} ({cat.roles.length})
+                                            {cat.name} ({cat.count})
                                         </button>
                                     )
                                 })}

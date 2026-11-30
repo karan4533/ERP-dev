@@ -8,6 +8,29 @@ New days go at the top. Older days stay below so the history is in one file.
 
 ---
 
+## 30 November 2026 - Academic check, admission walkthrough, staff accounts and sign-in directory
+
+**Scope.** You asked for the academic module to be checked on its own, pushed if it passed, then admission checked end to end, staff accounts created from the client sheet, and the sign-in directory filled with the 120 staff. Finance and other modules were not changed in this session.
+
+**What changed**
+
+- **Academic module.** Checked on its own. Backend academic suites: 99 passed, 0 failed, 12 skipped. Frontend: 380 passed, 0 failed. Fixed one failing check: the restored `CA-05` marker comment in `teacherAllocationData.js` (a failed load must not be treated as an empty list, which would wipe data on save). The timetable change panel was kept enabled, as you chose.
+- **Push to GitHub.** After the checks passed, the whole working tree was committed as `e04eb35` and pushed to a new branch, `wip/2026-11-29-working-tree`, on `karan4533/ERP-dev`. The remote commit matches the local one. `main` was not touched.
+- **Admission.** Automated admission tests pass (19). A step-by-step manual workflow was written for you to follow in the browser. The browser walk on staging is still waiting for your go-ahead.
+- **Staff accounts (staging database only).** 120 staff users were created from the client sheet through the existing admin users API. Each role matches an existing staff role. All 120 requests returned 201. One sign-in was checked and returned 200. Temporary passwords are only in the client sheet and were not written into any report.
+- **Sign-in page.** Google SSO and Microsoft 365 were removed from the sign-in form. They only showed a "disabled" notice and did not sign anyone in.
+- **Sign-in Institutional Role Directory.** The picker now lists only the 120 staff. The built-in demo accounts are no longer shown, and empty categories (Students, Parents, Super Admin, and similar) are hidden. Each category chip shows how many of the 120 it contains. Fill Email still writes the selected staff email into the sign-in field. The staff list is a local file that is git-ignored and never committed (`staffDirectory.local.js`). Login, account lookup and the demo-password fallback are unchanged. The shared demo password would otherwise have let anyone in demo mode sign in as a real staff member, so the staff list was kept out of that path.
+- **Build.** `vite build` passes with the local file present. The loader returns an empty list when the file is missing, so other machines still build.
+
+**Still open**
+
+- **Public repository exposure (needs your decision).** The GitHub repository is public. `main` already contains the client credentials review spreadsheet and two staff-login scripts (`backend/scripts/provision_queen_mira_staff_logins.py`, `backend/scripts/export_staff_credentials_xlsx.py`). The pushed branch may contain staff contact details. A check of those contents was blocked and was not retried. Please review and decide whether to remove or make the repository private.
+- **Admission browser walk on staging.** Waiting for your go-ahead.
+- **Stale Accounting header copy.** Unchanged from 29 November.
+- **TXN-0018 backfill.** Unchanged from 29 November. Needs approval.
+
+---
+
 ## 29 November 2026 - Finance Batch 4: ledger actions (reversals and narration edits)
 
 **Scope.** Your choices: reversals use contra entries (the original entries stay and nothing is deleted); manual journal entries go through the existing approvals flow later, not in this batch; this batch covers reversals and narration edits only. Nothing is committed.

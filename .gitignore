@@ -58,6 +58,9 @@ extracted_*.txt
 !QMIS_ERP_COMPLETE_SYSTEM_AUDIT_REPORT.md
 !REMAINING_MODULES_IMPLEMENTATION_REPORT.md
 
+# Local staff directory generated from the client sheet (real staff emails: never commit)
+src/Pages/Authentication/staffDirectory.local.js
+
 # Local credential / seed dumps must never be committed
 cred.txt
 **/cred.txt

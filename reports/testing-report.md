@@ -1,14 +1,16 @@
 # Testing report
 
-**Updated:** 2026-11-29\
-**Context:** IRUL UI on the QMIS API clients; backend `backend/` equals `Heuristic-Labs/QMIS` `main`, running against PostgreSQL `qmis_erp_staging`. Latest change: Finance Batch 4, ledger reversals (contra entries) and narration edits on the server (see the daily report). Before that: Finance Batch 3 (cheques, receipt sending, payment links), Batch 2 (approvals) and the Finance first slice (fee collection).
+**Updated:** 2026-11-30\
+**Context:** IRUL UI on the QMIS API clients; backend `backend/` equals `Heuristic-Labs/QMIS` `main`, running against PostgreSQL `qmis_erp_staging`. Latest change: sign-in Institutional Role Directory now lists 120 staff from a local, git-ignored file (see the daily report). Before that: academic module check (30 Nov), Finance Batch 4, ledger reversals (contra entries) and narration edits, Finance Batch 3 (cheques, receipt sending, payment links), Batch 2 (approvals) and the Finance first slice (fee collection).
 
 ## Frontend
 
 | Check | Result |
 |---|---|
 | `vite build` | Pass (built in about 66 s) |
-| `npm test` (`node --test`) | 380 passed, 0 failed (380 tests; 1 new Batch 4 test) |
+| `npm test` (`node --test`) | 380 passed, 0 failed (380 tests; 30 Nov run, after the sign-in directory change) |
+| `vite build` (30 Nov, local staff file present) | Pass (built in about 73 s) |
+| `eslint` on `SignIn.jsx`, `staffDirectoryLocal.js`, `enterpriseUserDirectory.js` | Clean |
 | `eslint` on the changed Finance files | Clean except 2 pre-existing `react-refresh/only-export-components` errors in `DayBookTab.jsx` (exports that were already in the file) |
 
 - Batch 4 test changes: one new test in `financialContext.test.js` checks that reversal and narration go through `reverseTransactionApi` and `editNarrationApi`, that the day-book dialog awaits the server, that no success text is shown before it, and that the bank reconciliation text no longer says reversals are unconnected. No test was deleted.
@@ -54,6 +56,9 @@
 
 | Run | Passed | Failed | Errors | Skipped |
 |---|---|---|---|---|
+| `pytest tests/ -q` (full suite, 30 Nov, `-p no:cacheprovider`) | 969 | 88 | 6 | 38 |
+| Academic suites (30 Nov) | 99 | 0 | 0 | 12 |
+| Admission automated tests (30 Nov) | 19 | 0 | 0 | 0 |
 | `pytest tests/ -q` (full suite, after Finance Batch 4) | 968 | 89 | 6 | 38 |
 | `test_finance_ledger_actions.py` (Batch 4, 5 tests) | 5 | 0 | 0 | 0 |
 | `pytest tests/ -q` (full suite, after Finance Batch 3) | 963 | 89 | 6 | 38 |
